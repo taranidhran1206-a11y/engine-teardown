@@ -28,11 +28,14 @@ export const sim = {
   brake: 0, // dyno brake: holds this engine speed however much throttle is given
   boost: 0, turbo: 0, heat: 0, torque: 0, kw: 0,
   fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1, high: false, second: 0, // what the ECU is doing
-  phase: 'off', crankFor: 0, cut: 0, blowoff: 0, onPhase: null, replay: null,
+  phase: 'off', crankFor: 0, cut: 0, blowoff: 0, onPhase: null, replay: null, script: null, // script: a recorded start-up the revs follow until it is over or you touch the throttle
 }
 
+/** With real sound the engine idles where the recorded car idled. */
+export const setIdle = (rpm) => { IDLE = rpm || car.idle }
 const setPhase = (p) => { sim.phase = p; sim.onPhase?.(p) }
 export function toggleEngine() {
+  sim.script = null
   if (sim.phase === 'off') { sim.crankFor = 0; setPhase('cranking') } else setPhase('off')
 }
 /** Throttle opening that settles at a given engine speed. */
@@ -58,9 +61,13 @@ export function step(dt, slow, paused) {
 
   if (s.phase === 'cranking') {
     s.crankFor += dt
-    s.rpm = lerp(s.rpm, 240 + 30 * Math.sin(s.crankFor * 26), 1 - Math.exp(-dt * 12))
-    if (s.crankFor > 0.85) { setPhase('running'); s.rpm = 900; s.flare = 0.5 }
+    const c = s.script
+    if (c) { const t = s.crankFor - c.crank; s.rpm = t < 0 ? lerp(s.rpm, 240, 1 - Math.exp(-dt * 12)) : c.rpm(t); if (t > Math.max(c.fires + 0.12, 0.2)) setPhase('running') } else s.rpm = lerp(s.rpm, 240 + 30 * Math.sin(s.crankFor * 26), 1 - Math.exp(-dt * 12))
+    if (!c && s.crankFor > 0.85) { setPhase('running'); s.rpm = 900; s.flare = 0.5 }
+  } else if (on && s.script && want < 0.03 && s.crankFor - s.script.crank < s.script.length) {
+    s.crankFor += dt; s.rpm = s.script.rpm(s.crankFor - s.script.crank)
   } else if (on) {
+    if (s.script) { s.script.stop(); s.script = null }
     s.flare = Math.max(0, (s.flare || 0) - dt)
     const free = lerp(IDLE, REDLINE + 60, s.throttle)
     const target = (s.brake && !s.pedal ? Math.min(free, s.brake) : Math.min(free, REDLINE + 60)) + (s.flare > 0 ? 900 * s.flare : 0)

@@ -3,6 +3,7 @@ import { createStage, onFrame } from '../scene/stage.js'
 import { sim, car, FIRE, loadCar, cycle, strokeOf, pressure } from '../sim.js'
 import { CARS } from '../cars.js'
 import { useStore, setState, get } from '../store.js'
+import { wake } from '../audio.js'
 import Car, { CarStill } from '../ui/Car.jsx'
 import Left from './Left.jsx'
 import Right from './Right.jsx'
@@ -11,6 +12,7 @@ import { ACCENTS, ASSEMBLIES, PAPER, labelSet, layerName, paintsFor, regroup, st
 const clock = (s) => [s / 3600, (s / 60) % 60, s % 60].map((v) => String(Math.floor(v)).padStart(2, '0')).join(':')
 
 const born = performance.now()
+addEventListener('pointerdown', () => wake(), { once: true, capture: true })
 const garage = Object.values(CARS)
 /** Cover the page, let that paint, then load the next engine underneath. */
 function swap(id) {

@@ -87,7 +87,7 @@ export function makePlayer(ctx, out) {
     get slices() { return live.length },
     /** Call every frame. Queues slices a little ahead of time. */
     run(dt, on) {
-      const now = ctx.currentTime, turning = rec && sim.rpm > rec.lo * 0.55 && sim.phase !== 'cranking'
+      const now = ctx.currentTime, turning = rec && sim.rpm > rec.lo * 0.55 && sim.phase !== 'cranking' && !sim.script
       slope += ((sim.rpm - lastRpm) / Math.max(dt, 0.004) - slope) * 0.35; lastRpm = sim.rpm
       const push = sim.phase === 'running' ? (0.42 + 0.58 * sim.load) * (sim.cut > 0 ? 0.5 : 1) : Math.min(0.4, sim.rpm / 2500)
       level.gain.setTargetAtTime(on && turning ? push * (0.8 + 0.4 * (sim.rpm / REDLINE)) * 3 : 0, now, 0.03)
@@ -98,6 +98,14 @@ export function makePlayer(ctx, out) {
     },
     hush() { for (const s of live) try { s.stop() } catch { /* already over */ } live = []; prev = null; next = 0; level.gain.setTargetAtTime(0, ctx.currentTime, 0.01) },
   }
+}
+
+/** The car's own start-up, if its recording has one. Returns a script for the simulation to follow. */
+export function playStart(ctx, rec, out) {
+  if (!rec?.map.start) return null
+  const [a, b, fires, crank] = rec.map.start, src = ctx.createBufferSource(), g = ctx.createGain(), t0 = ctx.currentTime + 0.03 + crank, lv = Math.min(3, at(rec, rec.gain, b - 0.1) * 1.3)
+  src.buffer = rec.buffer; g.gain.setValueAtTime(lv, t0); g.gain.setValueAtTime(lv, t0 + b - a - 0.18); g.gain.linearRampToValueAtTime(0, t0 + b - a); src.connect(g); g.connect(out); src.start(t0, a, b - a)
+  return { crank, fires, length: b - a - 0.18, rpm: (t) => at(rec, rec.rpm, a + Math.max(0, t)), stop() { try { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0, ctx.currentTime, 0.03); src.stop(ctx.currentTime + 0.2) } catch { /* already over */ } } }
 }
 
 /** The untouched clip. The engine on screen follows the revs measured from it. */

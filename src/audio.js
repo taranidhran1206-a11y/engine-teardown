@@ -1,5 +1,5 @@
-import { sim, car, REDLINE } from './sim.js'
-import { loadRecording, makePlayer, playOriginal } from './recorded.js'
+import { sim, car, REDLINE, setIdle } from './sim.js'
+import { loadRecording, makePlayer, playOriginal, playStart } from './recorded.js'
 
 // The engine note is synthesised: layers of one repeated 720-degree cycle, crossfaded by speed.
 let ctx, master, layers = [], hiss, hissGain, whistle, whistleGain, starter, starterGain, body
@@ -54,6 +54,8 @@ export function startClip(done) {
   sim.hold = sim.brake = sim.pedal = 0; if (sim.phase !== 'running') { sim.phase = 'running'; sim.onPhase?.('running') }
   player.hush(); clip = playOriginal(ctx, player.rec, master, () => { clip = null; sound.clip = null; sim.replay = null; done?.() }); sound.clip = clip; sim.replay = () => clip ? clip.rpm() : sim.rpm; return true
 }
+/** Called as the starter engages: use this car's real start-up when there is one. */
+export function startUp(voice) { if (ctx && voice === 'real' && player?.rec && sim.phase === 'cranking') sim.script = playStart(ctx, player.rec, master) }
 export function stopClip() { clip?.stop() }
 
 export function wake() { // call from a click
@@ -82,7 +84,8 @@ export function updateAudio(on, voice, dt = 0.016) {
   if (!ctx) return
   tune(); fetchReal()
   const real = voice === 'real' && player.ready && !document.hidden
-  player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && sim.phase !== 'cranking') ? 0 : 1, ctx.currentTime, 0.03)
+  setIdle(real ? player.rec?.map.idle : 0)
+  player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && (sim.phase !== 'cranking' || (sim.script && sim.crankFor > sim.script.crank - 0.04))) ? 0 : 1, ctx.currentTime, 0.03)
   const now = ctx.currentTime, to = (p, v, k = 0.03) => p.setTargetAtTime(v, now, k), { rpm, load, turbo, blowoff, phase, cut } = sim
   to(master.gain, on && !document.hidden ? 0.5 : 0, 0.05)
   const lvl = phase === 'running' ? 0.3 + 0.5 * load + 0.18 * (rpm / REDLINE) : phase === 'cranking' ? 0.16 : Math.min(0.25, rpm / 3000)

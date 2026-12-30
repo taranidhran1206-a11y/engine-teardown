@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { onFrame } from '../scene/stage.js'
 import { sim, car, map, FIRE, IDLE, REDLINE, cycle, flame, toggleEngine, throttleFor, loadCar } from '../sim.js'
-import { useStore, setState } from '../store.js'
-import { wake, sound, startClip, stopClip } from '../audio.js'
+import { useStore, setState, get } from '../store.js'
+import { wake, sound, startClip, startUp, stopClip } from '../audio.js'
 import { recordingOf } from '../recorded.js'
 
 const every = (ms, f) => { let t = 1e9; return onFrame((dt) => { if ((t += dt * 1000) >= ms) { t = 0; f() } }) }
@@ -55,11 +55,11 @@ function Firing() {
 
 /** [name, rpm, throttle, dyno brake]: the torque preset is held at full throttle against a brake. */
 const presets = () => car.presets.map(([n, r], i) => { const rpm = i === 0 ? IDLE : Math.min(r, REDLINE); return [n, rpm, i === 0 ? 0 : i === 1 ? throttleFor(rpm) : 1, i === 2 && r < REDLINE ? r : 0] })
-const spark = () => { wake(); if (sim.phase === 'off') toggleEngine() }
+const spark = () => { wake(); if (sim.phase === 'off') { toggleEngine(); startUp(get().voice) } }
 function Hold() {
   const s = useRef(), o = useRef(), seg = useRef(), PRESETS = presets()
   useStore((q) => q.map)
-  useEffect(() => every(60, () => { o.current.textContent = `${Math.round(sim.hold * 100)} %`; if (document.activeElement !== s.current) s.current.value = sim.hold * 100; [...seg.current.children].forEach((b, i) => { const [, , v, k] = PRESETS[i]; b.classList.toggle('on', sim.phase !== 'off' && Math.abs(sim.hold - v) < 0.005 && sim.brake === k) }) }))
+  useEffect(() => every(60, () => { o.current.textContent = `${Math.round(sim.hold * 100)} %`; if (document.activeElement !== s.current) s.current.value = sim.hold * 100; const idle = seg.current.firstChild.lastChild; if (idle.textContent !== String(IDLE)) idle.textContent = IDLE; [...seg.current.children].forEach((b, i) => { const [, , v, k] = PRESETS[i]; b.classList.toggle('on', sim.phase !== 'off' && Math.abs(sim.hold - v) < 0.005 && sim.brake === k) }) }))
   const set = (v, brake = 0) => { sim.hold = v; sim.brake = brake; if (v > 0) spark() }
   return (
     <>
@@ -72,8 +72,8 @@ function Hold() {
 function Accelerator() {
   const phase = useStore((s) => s.phase), voice = useStore((s) => s.voice), sound = useStore((s) => s.sound), pct = useRef(), lvl = useRef(), plate = useRef(), held = useRef(false)
   useEffect(() => onFrame(() => { pct.current.textContent = `${Math.round(sim.throttle * 100)} %`; lvl.current.style.transform = `scaleX(${sim.throttle.toFixed(3)})`; plate.current.style.transform = `rotateX(${(-34 * sim.throttle).toFixed(1)}deg)` }), [])
-  const down = () => { wake(); if (sim.phase === 'off') { held.current = true; toggleEngine() } else if (sim.phase === 'running') { toggleEngine(); sim.hold = 0; sim.brake = 0 } }
-  const up = () => { if (held.current && sim.phase === 'cranking') toggleEngine(); held.current = false } // let go too early and it never catches
+  const down = () => { wake(); if (sim.phase === 'off') { held.current = true; toggleEngine(); startUp(voice) } else if (sim.phase === 'running') { toggleEngine(); sim.hold = 0; sim.brake = 0 } }
+  const up = () => { if (held.current && sim.phase === 'cranking') { sim.script?.stop(); toggleEngine() } held.current = false } // let go too early and it never catches
   const lift = () => { sim.pedal = 0 }
   const key = (f) => (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); f() } }
   return (
