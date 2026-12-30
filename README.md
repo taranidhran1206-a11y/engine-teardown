@@ -33,6 +33,11 @@ Two pages share the same engines, simulation and sound:
 - `classic.html`: all ten cars, in a drawing-board layout after the RB-26 simulator, with dial gauges, numbered parts,
   hold-to-crank start, layer-by-layer strip-down, dark mode and factory paint colours.
 
+## Real sound
+
+The M4, Skyline and Ferrari play real recordings from Wikimedia Commons, all CC BY 3.0. The authors are credited on the page,
+and in `src/sounds/`. The other cars use the synthesiser until a recording is added.
+
 | Where | What |
 | --- | --- |
 | `src/cars.js` | Every car's figures, ECU maps, firing order and sources |
