@@ -46,16 +46,16 @@ let player, clip, wanted, synthBus
 export const sound = { state: 'none', clip: null }
 function fetchReal() {
   if (wanted === car.id) return
-  wanted = car.id; const id = car.id; stopClip(); player.hush(); player.set(null); sound.state = 'loading'
+  wanted = car.id; const id = car.id; stopClip(); player.hush(); player.set(null); player.rec = null; sound.state = 'loading'
   loadRecording(ctx, id).then((r) => { if (wanted !== id) return; player.set(r); player.rec = r; sound.state = r ? 'real' : 'none' })
 }
 export function startClip(done) {
-  wake(); if (!player?.rec || clip) return false
+  wake(); if (!player?.rec || clip || wanted !== car.id) return false
   sim.hold = sim.brake = sim.pedal = 0; if (sim.phase !== 'running') { sim.phase = 'running'; sim.onPhase?.('running') }
   player.hush(); clip = playOriginal(ctx, player.rec, master, () => { clip = null; sound.clip = null; sim.replay = null; done?.() }); sound.clip = clip; sim.replay = () => clip ? clip.rpm() : sim.rpm; return true
 }
 /** Called as the starter engages: use this car's real start-up when there is one. */
-export function startUp(voice) { if (ctx && voice === 'real' && player?.rec && sim.phase === 'cranking') sim.script = playStart(ctx, player.rec, master) }
+export function startUp(voice) { if (ctx && voice === 'real' && player?.rec && wanted === car.id && sim.phase === 'cranking') sim.script = playStart(ctx, player.rec, master) }
 export function stopClip() { clip?.stop() }
 
 export function wake() { // call from a click
@@ -72,7 +72,7 @@ export function wake() { // call from a click
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
       hissGain = gain(0, synthBus); hiss = ctx.createBiquadFilter(); hiss.type = 'bandpass'; hiss.Q.value = 0.8; hiss.connect(hissGain); loop(noise, hiss)
       whistleGain = gain(0, synthBus); whistle = ctx.createOscillator(); whistle.connect(whistleGain); whistle.start()
-      starterGain = gain(0, master); starter = ctx.createOscillator(); starter.type = 'sawtooth'
+      starterGain = gain(0, synthBus); starter = ctx.createOscillator(); starter.type = 'sawtooth'
       const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 900; starter.connect(sf); sf.connect(starterGain); starter.start()
     }
     tune(); fetchReal(); ctx.resume?.()
@@ -85,7 +85,7 @@ export function updateAudio(on, voice, dt = 0.016) {
   tune(); fetchReal()
   const real = voice === 'real' && player.ready && !document.hidden
   setIdle(real ? player.rec?.map.idle : 0)
-  player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && (sim.phase !== 'cranking' || (sim.script && sim.crankFor > sim.script.crank - 0.04))) ? 0 : 1, ctx.currentTime, 0.03)
+  player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && player.covers && (sim.phase !== 'cranking' || (sim.script && sim.crankFor > sim.script.crank - 0.04))) ? 0 : 1, ctx.currentTime, 0.03)
   const now = ctx.currentTime, to = (p, v, k = 0.03) => p.setTargetAtTime(v, now, k), { rpm, load, turbo, blowoff, phase, cut } = sim
   to(master.gain, on && !document.hidden ? 0.5 : 0, 0.05)
   const lvl = phase === 'running' ? 0.3 + 0.5 * load + 0.18 * (rpm / REDLINE) : phase === 'cranking' ? 0.16 : Math.min(0.25, rpm / 3000)

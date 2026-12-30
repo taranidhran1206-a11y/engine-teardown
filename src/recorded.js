@@ -6,6 +6,7 @@ import { sim, car, REDLINE } from './sim.js'
  * on or off the throttle, stretched the last few per cent, and lapped over each other where the waves line up.
  */
 const MAPS = import.meta.glob('./sounds/*.json', { eager: true, import: 'default' })
+/** Some clips have no idle in them; the synthesiser fills in below what was recorded. */
 export const recordingOf = (id) => MAPS[`./sounds/${id}.json`]
 const FOLDERS = ['./audio/', '../audio/']
 const cache = new Map()
@@ -38,7 +39,7 @@ const at = (r, arr, t) => { const f = Math.max(0, Math.min(arr.length - 1.001, t
 
 const LEN = 0.17, LAP = 0.045
 export function makePlayer(ctx, out) {
-  let rec = null, next = 0, prev = null, lastRpm = 0, slope = 0, live = []
+  let rec = null, covers = true, next = 0, prev = null, lastRpm = 0, slope = 0, live = []
   const level = ctx.createGain(); level.gain.value = 0; level.connect(out)
 
   /** Pick the slice that best matches this speed and throttle, leaning towards simply carrying on. */
@@ -84,10 +85,12 @@ export function makePlayer(ctx, out) {
   return {
     set(r) { if (r !== rec) { rec = r; prev = null; next = 0 } },
     get ready() { return !!rec },
+    get covers() { return covers },
     get slices() { return live.length },
     /** Call every frame. Queues slices a little ahead of time. */
     run(dt, on) {
-      const now = ctx.currentTime, turning = rec && sim.rpm > rec.lo * 0.55 && sim.phase !== 'cranking' && !sim.script
+      if (rec) covers = !!rec.map.idle || sim.rpm > rec.lo * (covers ? 0.62 : 0.7)
+      const now = ctx.currentTime, turning = rec && covers && sim.rpm > rec.lo * 0.5 && sim.phase !== 'cranking' && !sim.script
       slope += ((sim.rpm - lastRpm) / Math.max(dt, 0.004) - slope) * 0.35; lastRpm = sim.rpm
       const push = sim.phase === 'running' ? (0.42 + 0.58 * sim.load) * (sim.cut > 0 ? 0.5 : 1) : Math.min(0.4, sim.rpm / 2500)
       level.gain.setTargetAtTime(on && turning ? push * (0.8 + 0.4 * (sim.rpm / REDLINE)) * 3 : 0, now, 0.03)

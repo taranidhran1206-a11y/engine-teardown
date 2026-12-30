@@ -35,8 +35,14 @@ Two pages share the same engines, simulation and sound:
 
 ## Real sound
 
-The M4, Skyline and Ferrari play real recordings from Wikimedia Commons, all CC BY 3.0. The authors are credited on the page,
-and in `src/sounds/`. The other cars use the synthesiser until a recording is added.
+All ten cars play real recordings, under CC BY 3.0 or CC0. Every author is credited on the page and in `src/sounds/`.
+They come from Wikimedia Commons, the [Open Car Sound Library](https://opencarsounds.com/), and the clips curated by
+[350Chev](https://github.com/Jxstrr0/350Chev) and [Redline](https://github.com/fggngnd-dot/Redline). `tools/sound/` holds the scripts that
+measured the engine speed in each one. Known limits, also shown on the page:
+
+- RS 3 and S2000: no idle recording was found, so the synthesiser plays below about 1,300 to 1,500 rpm.
+- RS 3: most of the revs come from an Audi TT RS, which has the same five-cylinder engine.
+- Supra: recorded up to about 3,500 rpm; higher revs are the same recording sped up.
 
 | Where | What |
 | --- | --- |

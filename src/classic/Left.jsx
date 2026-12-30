@@ -103,7 +103,7 @@ function Recording() {
     <section className="sec real"><header><h2>08 / Real recording</h2><span ref={state}>Real audio</span></header>
       <button className={`start ${playing ? 'running' : ''}`} onClick={go}><i />{playing ? 'Stop the clip' : 'Play original clip'}</button><div className="lvl"><i ref={bar} /></div>
       <p>The untouched recording. The engine follows the revs measured from it.{rec.note && ` ${rec.note}`}</p>
-      {rec.credits.map((c) => <p key={c.page} className="credit"><a href={c.page} target="_blank" rel="noreferrer">{c.title}</a> by {c.by}, <a href={c.licenseUrl} target="_blank" rel="noreferrer">{c.license}</a>. Trimmed and converted.</p>)}
+      {rec.credits.map((c) => <p key={c.page} className="credit"><a href={c.page} target="_blank" rel="noreferrer">{c.title}</a> by {c.by}, <a href={c.licenseUrl} target="_blank" rel="noreferrer">{c.license}</a>. {c.changed || 'Trimmed and converted'}.</p>)}
     </section>
   )
 }

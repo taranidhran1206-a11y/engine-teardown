@@ -44,7 +44,7 @@ function Garage() {
   return (
     <div className="garage" role="dialog" aria-modal="true" aria-label="Choose a car">
       <header><h2>Garage</h2><button onClick={() => setState({ garage: false })}>Close</button></header>
-      <ul>{garage.map((c) => <li key={c.id}><button ref={c.id === now ? first : null} aria-current={c.id === now} onClick={() => { setState({ garage: false }); swap(c.id) }}><CarStill id={c.id} color={paintsFor(c.id)[0][1].fill} /><b>{c.make} {c.name}</b><span>{c.layout}, {c.aspiration.toLowerCase()}</span><em>{c.maps[0].note}</em><small className={recordingOf(c.id) ? 'real' : ''}>{recordingOf(c.id) ? 'Real recorded sound' : 'Synth sound'}</small></button></li>)}</ul>
+      <ul>{garage.map((c) => <li key={c.id}><button ref={c.id === now ? first : null} aria-current={c.id === now} onClick={() => { setState({ garage: false }); swap(c.id) }}><CarStill id={c.id} color={paintsFor(c.id)[0][1].fill} /><b>{c.make} {c.name}</b><span>{c.layout}, {c.aspiration.toLowerCase()}</span><em>{c.maps[0].note}</em><small className={recordingOf(c.id) ? 'real' : ''}>{!recordingOf(c.id) ? 'Synth sound' : recordingOf(c.id).idle ? 'Real recorded sound' : 'Real sound, synth idle'}</small></button></li>)}</ul>
     </div>
   )
 }
