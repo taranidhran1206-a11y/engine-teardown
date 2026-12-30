@@ -1,5 +1,5 @@
 import { sim, car, REDLINE, setIdle } from './sim.js'
-import { loadRecording, makePlayer, playOriginal, playStart } from './recorded.js'
+import { loadRecording, loadSample, makePlayer, playOriginal, playStart } from './recorded.js'
 
 // The engine note is synthesised: layers of one repeated 720-degree cycle, crossfaded by speed.
 let ctx, master, layers = [], hiss, hissGain, whistle, whistleGain, starter, starterGain, body
@@ -41,7 +41,13 @@ function tune() {
   layers = REF.map((rpm) => { const g = gain(0, drive); return { rpm, g, src: loop(cycleBuffer(rpm), g) } })
 }
 
-let player, clip, wanted, synthBus
+let player, clip, wanted, synthBus, gasBuffer, gas = null
+/** The nitrous hiss: a real release of pressurised gas, looped for as long as it sprays. */
+function hissing(on) {
+  if (on && !gas) {
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = gasBuffer; src.loop = true; src.loopStart = 0.2; src.loopEnd = Math.min(0.64, gasBuffer.duration); g.gain.value = 0; g.gain.setTargetAtTime(0.34, ctx.currentTime, 0.02); src.connect(g); g.connect(master); src.start(); gas = { src, g }
+  } else if (!on && gas) { const { src, g } = gas; gas = null; g.gain.setTargetAtTime(0, ctx.currentTime, 0.05); src.stop(ctx.currentTime + 0.4) }
+}
 /** 'real' once the recording is in, 'loading' while it is not, 'none' if this car or page has no recording. */
 export const sound = { state: 'none', clip: null }
 function fetchReal() {
@@ -70,6 +76,7 @@ export function wake() { // call from a click
       drive.curve = c; drive.connect(body); body.connect(synthBus)
       const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = noise.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+      gasBuffer = noise; loadSample(ctx, 'nitrous').then((b) => { if (b) gasBuffer = b })
       hissGain = gain(0, synthBus); hiss = ctx.createBiquadFilter(); hiss.type = 'bandpass'; hiss.Q.value = 0.8; hiss.connect(hissGain); loop(noise, hiss)
       whistleGain = gain(0, synthBus); whistle = ctx.createOscillator(); whistle.connect(whistleGain); whistle.start()
       starterGain = gain(0, synthBus); starter = ctx.createOscillator(); starter.type = 'sawtooth'
@@ -84,6 +91,7 @@ export function updateAudio(on, voice, dt = 0.016) {
   if (!ctx) return
   tune(); fetchReal()
   const real = voice === 'real' && player.ready && !document.hidden
+  hissing(on && sim.spray > 0.15 && !clip && !document.hidden)
   setIdle(real ? player.rec?.map.idle : 0)
   player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && player.covers && (sim.phase !== 'cranking' || (sim.script && sim.crankFor > sim.script.crank - 0.04))) ? 0 : 1, ctx.currentTime, 0.03)
   const now = ctx.currentTime, to = (p, v, k = 0.03) => p.setTargetAtTime(v, now, k), { rpm, load, turbo, blowoff, phase, cut } = sim

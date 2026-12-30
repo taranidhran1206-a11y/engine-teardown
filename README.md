@@ -44,6 +44,12 @@ measured the engine speed in each one. Known limits, also shown on the page:
 - RS 3: most of the revs come from an Audi TT RS, which has the same five-cylinder engine.
 - Supra: recorded up to about 3,500 rpm; higher revs are the same recording sped up.
 
+## Pedal and nitrous
+
+Hold the pedal (or W) for full throttle, and the round blue button (or N) for nitrous. It is a simulated 100 PS shot that sprays only at full
+throttle above 2,500 rpm, pulls the spark back 4 degrees, and lasts about 9 seconds before the bottle needs to refill. None of these cars
+came with it. The hiss is a real recording of compressed gas by [brunoboselli](https://freesound.org/people/brunoboselli/sounds/457294/), CC0.
+
 | Where | What |
 | --- | --- |
 | `src/cars.js` | Every car's figures, ECU maps, firing order and sources |

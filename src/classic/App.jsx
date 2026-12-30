@@ -6,7 +6,7 @@ import { useStore, setState, get } from '../store.js'
 import { wake } from '../audio.js'
 import { recordingOf } from '../recorded.js'
 import Car, { CarStill } from '../ui/Car.jsx'
-import Left from './Left.jsx'
+import Left, { Controls } from './Left.jsx'
 import Right from './Right.jsx'
 import { ACCENTS, ASSEMBLIES, PAPER, labelSet, layerName, paintsFor, regroup, strip, theme } from './config.js'
 
@@ -26,7 +26,7 @@ function Top() {
   const r = useRef(), s = useStore()
   useEffect(() => { let t = 1; const v = r.current.querySelectorAll('b'); return onFrame((dt) => { if ((t += dt) < 0.08) return; t = 0; const g = get()
     v[0].textContent = (Math.round(sim.rpm / 10) * 10).toLocaleString('en'); v[1].textContent = `${sim.boost < -0.004 ? '−' : ''}${Math.abs(sim.boost).toFixed(2)} bar`; v[2].textContent = clock((performance.now() - born) / 1000); v[3].textContent = Math.floor(sim.revs).toLocaleString('en')
-    v[4].textContent = g.paused ? 'Paused' : g.explode > 0.02 ? 'Teardown' : sim.phase === 'running' ? (sim.cut > 0 ? 'Limiter' : 'Running') : sim.phase === 'cranking' ? 'Cranking' : 'Stopped' }) }, [])
+    v[4].textContent = g.paused ? 'Paused' : g.explode > 0.02 ? 'Teardown' : sim.phase === 'running' ? (sim.cut > 0 ? 'Limiter' : sim.spray > 0.3 ? 'Nitrous' : 'Running') : sim.phase === 'cranking' ? 'Cranking' : 'Stopped' }) }, [])
   return (
     <header className="top">
       <div className="brand"><h1>{car.engine} /</h1></div>
@@ -47,6 +47,12 @@ function Garage() {
       <ul>{garage.map((c) => <li key={c.id}><button ref={c.id === now ? first : null} aria-current={c.id === now} onClick={() => { setState({ garage: false }); swap(c.id) }}><CarStill id={c.id} color={paintsFor(c.id)[0][1].fill} /><b>{c.make} {c.name}</b><span>{c.layout}, {c.aspiration.toLowerCase()}</span><em>{c.maps[0].note}</em><small className={recordingOf(c.id) ? 'real' : ''}>{!recordingOf(c.id) ? 'Synth sound' : recordingOf(c.id).idle ? 'Real recorded sound' : 'Real sound, synth idle'}</small></button></li>)}</ul>
     </div>
   )
+}
+
+/** Cold blue light at the edges while the nitrous sprays. */
+function Rush() {
+  const el = useRef(); useEffect(() => onFrame(() => { el.current.style.opacity = sim.spray.toFixed(2) }), [])
+  return <div className="rush" ref={el} aria-hidden="true" />
 }
 
 function Trace() {
@@ -89,7 +95,7 @@ function Bottom() {
         <Trace />
         <div className="stroke"><span>Cylinder 1 stroke</span><b ref={stroke}>Power</b><span ref={deg}>000° / 720°</span></div>
       </div>
-      <div className="foot"><span>Educational simulation, not engineering data. Not affiliated with any car maker. Layout after the <a href="https://alaaddingg.github.io/rb26/" target="_blank" rel="noreferrer">RB-26 TT simulator</a>.</span><span>Space = play / pause</span></div>
+      <div className="foot"><span>Educational simulation, not engineering data. Not affiliated with any car maker. Layout after the <a href="https://alaaddingg.github.io/rb26/" target="_blank" rel="noreferrer">RB-26 TT simulator</a>.</span><span>W = gas · N = nitrous · Space = pause</span></div>
     </footer>
   )
 }
@@ -118,8 +124,9 @@ function Bench() {
       if (e.code === 'Space' && !typing) { e.preventDefault(); setState({ paused: !get().paused }) }
       if (e.code === 'KeyE') setState({ explode: get().explode > 0.5 ? 0 : 1 })
       if (e.code === 'KeyW' && !e.repeat) sim.pedal = 1
+      if (e.code === 'KeyN' && !e.repeat) sim.nos = true
     }
-    const up = (e) => { if (e.code === 'KeyW') sim.pedal = 0 }, blur = () => { sim.pedal = 0 }
+    const up = (e) => { if (e.code === 'KeyW') sim.pedal = 0; if (e.code === 'KeyN') sim.nos = false }, blur = () => { sim.pedal = 0; sim.nos = false }
     addEventListener('keydown', key); addEventListener('keyup', up); addEventListener('blur', blur)
     return () => { removeEventListener('keydown', key); removeEventListener('keyup', up); removeEventListener('blur', blur); st?.dispose() }
   }, [])
@@ -134,10 +141,10 @@ function Bench() {
       <main className="stage">
         <canvas ref={canvas} aria-label="3D model of the engine. Drag to rotate, scroll to zoom, click a part." /><svg className="lines" ref={lines} aria-hidden="true" /><div className="tags" ref={tags} />
         <div className="side"><Car puff id={car.id} /><p><span>Vehicle locator</span><span>Engine bay</span></p></div>
-        <p className="anno tl">{car.aspiration}, {car.layout.toLowerCase()}<br />{car.spec}</p>
+        <p className="anno tl">{car.model}<br />{car.aspiration}, {car.layout.toLowerCase()}<br />{car.spec}</p>
         <p className="anno tr">Firing order {FIRE.join('-')}<br />Drag to rotate · scroll to zoom · click a part</p>
         <i className="cross a" /><i className="cross b" /><i className="cross c" />
-        <span className="stamp">{car.model}</span>
+        <Rush /><Controls />
         {stage && <Card parts={stage.parts} />}{isolated && <button className="back" onClick={() => setState({ isolated: null })}>Show all assemblies</button>}
         {error && <p className="error">{error}</p>}
       </main>

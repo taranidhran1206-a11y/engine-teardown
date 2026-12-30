@@ -44,12 +44,13 @@ export function CarStill({ id, color }) {
 
 /** Side view, drawn to each car's real length, height and wheelbase at one shared scale. */
 export default function Car({ puff = false, id = 'm4' }) {
-  const { wheels, body, paint, over, bay: B, tail, caliper } = ART[id], root = useRef(), smoke = useRef(), a = useRef(), b = useRef(), bay = useRef(), turn = useRef(0), age = useRef([])
+  const { wheels, body, paint, over, bay: B, tail, caliper } = ART[id], root = useRef(), smoke = useRef(), fire = useRef(), a = useRef(), b = useRef(), bay = useRef(), turn = useRef(0), age = useRef([])
   useEffect(() => onFrame((dt) => {
     turn.current += Math.min(9, sim.throttle * 9 * (sim.rpm > 300 ? 1 : 0)) * dt * 57
     for (const r of [a, b]) r.current?.setAttribute('transform', `rotate(${turn.current % 360})`)
     if (bay.current) bay.current.style.opacity = 0.6 + 0.4 * Math.min(1, sim.rpm / 7000)
     if (!puff) return
+    fire.current.setAttribute('opacity', sim.spray.toFixed(2)); if (sim.spray) fire.current.setAttribute('transform', `translate(${tail[0] + 5} ${tail[1]}) scale(${(0.75 + Math.random() * 0.45).toFixed(2)} ${(0.8 + Math.random() * 0.4).toFixed(2)})`)
     // The body shivers with the engine and breathes out behind; harder on the throttle.
     root.current.setAttribute('transform', `translate(0 ${(Math.sin(sim.theta * 0.9) * 0.5 * Math.min(1, sim.rpm / 2500)).toFixed(2)})`)
     ;[...smoke.current.children].forEach((c, i) => { const n = smoke.current.children.length; age.current[i] = ((age.current[i] ?? i / n) + dt * (0.45 + sim.load)) % 1; const t = age.current[i]; c.setAttribute('cx', tail[0] - t * (22 + 46 * sim.load)); c.setAttribute('cy', tail[1] - t * 16 + Math.sin(i * 9) * 5 * t); c.setAttribute('r', 2 + t * 11); c.style.opacity = sim.phase === 'running' ? (1 - t) * (0.16 + 0.3 * sim.load) : 0 })
@@ -58,6 +59,7 @@ export default function Car({ puff = false, id = 'm4' }) {
     <svg className="car" viewBox="-4 -12 490 156" role="img" aria-label={`Side view of a ${CARS[id].model} with the engine position marked`}>
       <Defs id={id} body={body} />
       <ellipse cx="240" cy="139" rx="232" ry="4.5" fill="#000" opacity=".32" />
+      {puff && <g ref={fire} opacity="0" transform={`translate(${tail[0] + 5} ${tail[1]})`}><path d="M0-5C-16-9-34-6-62 1C-34 7-16 9 0 5Z" fill="#2f8dff" opacity=".75" /><path d="M0-3C-10-5-22-3-38 0C-22 4-10 5 0 3Z" fill="#dff1ff" /></g>}
       {puff && <g ref={smoke}>{Array.from({ length: 9 }, (_, i) => <circle key={i} fill="var(--smoke)" opacity="0" />)}</g>}
       <g ref={root}>
         <path d={`M${wheels[0] - 60} 100H${wheels[1] + 46}V124H${wheels[0] - 60}z`} fill="#0c0d0e" />

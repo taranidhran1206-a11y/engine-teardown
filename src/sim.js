@@ -5,7 +5,7 @@ import { CARS } from './cars.js'
 export let car = CARS.m4, map = car.maps[0]
 export let FIRE = car.fire, IDLE = car.idle, REDLINE = map.limit, MAX_BOOST = map.boost
 export function loadCar(id, m = 0) {
-  if (id !== car.id) Object.assign(sim, { rpm: 0, theta: 0, load: 0, throttle: 0, pedal: 0, hold: 0, brake: 0, boost: 0, turbo: 0, heat: 0, torque: 0, kw: 0,
+  if (id !== car.id) Object.assign(sim, { rpm: 0, theta: 0, load: 0, throttle: 0, pedal: 0, hold: 0, brake: 0, nos: false, bottle: 1, spray: 0, boost: 0, turbo: 0, heat: 0, torque: 0, kw: 0,
   fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1, high: false, second: 0,  phase: 'off', cut: 0, blowoff: 0 })
   car = CARS[id]; map = car.maps[m]; FIRE = car.fire; IDLE = car.idle; REDLINE = map.limit; MAX_BOOST = map.boost || 1
 }
@@ -25,6 +25,7 @@ export function torqueAt(rpm) {
 export const sim = {
   rpm: 0, theta: 0, revs: 0, load: 0, throttle: 0,
   pedal: 0, hold: 0, // inputs: pedal is momentary, hold stays put
+  nos: false, bottle: 1, spray: 0, // nitrous: button held, how full the bottle is, how hard it is spraying
   brake: 0, // dyno brake: holds this engine speed however much throttle is given
   boost: 0, turbo: 0, heat: 0, torque: 0, kw: 0,
   fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1, high: false, second: 0, // what the ECU is doing
@@ -41,9 +42,16 @@ export function toggleEngine() {
 /** Throttle opening that settles at a given engine speed. */
 export const throttleFor = (rpm) => clamp((rpm - IDLE) / (REDLINE + 60 - IDLE))
 
+export const SHOT = 100, SHOT_FROM = 2500 // PS
+function nitrous(s, dt, armed) {
+  s.spray = lerp(s.spray, armed && s.cut <= 0 ? 1 : 0, 1 - Math.exp(-dt * 16)); if (s.spray < 0.004) s.spray = 0
+  s.bottle = clamp(s.bottle + (armed ? -dt / 9 : s.nos ? 0 : dt / 12))
+}
+
 const PEAK = () => Math.max(...map.curve.map((p) => p[1]))
 /** While an original clip plays, its measured engine speed drives everything else. */
 function follow(s, dt, slow, paused) {
+  s.spray = 0; s.nos = false
   const r = s.replay(), up = (r - s.rpm) / Math.max(dt, 0.004), k = 1 - Math.exp(-dt * 9), pull = up > -900 && r > IDLE * 1.5 ? clamp(0.55 + up / 5000, 0.35, 1) : 0
   s.rpm = r; s.cut = 0; s.throttle = lerp(s.throttle, pull, k); s.load = lerp(s.load, pull ? clamp(0.1 + pull) : 0.07, k); s.fuel = pull > 0 || r < IDLE + 650
   const goal = car.turbo ? 0.05 + 0.95 * smooth(1100, 2900, r) * pull : 0; s.turbo += (goal - s.turbo) * (1 - Math.exp(-dt * 2.4)); s.second = car.sequential ? s.turbo * smooth(car.sequential - 500, car.sequential + 200, r) : s.turbo
@@ -55,9 +63,12 @@ function follow(s, dt, slow, paused) {
 export function step(dt, slow, paused) {
   const s = sim
   if (s.replay) return follow(s, dt, slow, paused)
-  const want = Math.max(s.pedal, s.hold)
+  const want = s.nos ? 1 : Math.max(s.pedal, s.hold) // the nitrous button floors the throttle as well
   s.throttle = lerp(s.throttle, want, 1 - Math.exp(-dt * 14))
   const on = s.phase === 'running'
+
+  // It only sprays at full throttle, above 2,500 rpm, with something left in the bottle: like a real window switch.
+  nitrous(s, dt, on && s.nos && s.bottle > 0 && s.throttle > 0.85 && s.rpm > SHOT_FROM)
 
   if (s.phase === 'cranking') {
     s.crankFor += dt
@@ -70,9 +81,9 @@ export function step(dt, slow, paused) {
     if (s.script) { s.script.stop(); s.script = null }
     s.flare = Math.max(0, (s.flare || 0) - dt)
     const free = lerp(IDLE, REDLINE + 60, s.throttle)
-    const target = (s.brake && !s.pedal ? Math.min(free, s.brake) : Math.min(free, REDLINE + 60)) + (s.flare > 0 ? 900 * s.flare : 0)
+    const target = (s.brake && !s.pedal && !s.nos ? Math.min(free, s.brake) : Math.min(free, REDLINE + 60)) + (s.flare > 0 ? 900 * s.flare : 0)
     const gap = target - s.rpm
-    const up = 1500 + car.revUp * s.throttle * (0.35 + 0.65 * (torqueAt(s.rpm) / PEAK()))
+    const up = 1500 + car.revUp * s.throttle * (0.35 + 0.65 * (torqueAt(s.rpm) / PEAK())) * (1 + 0.9 * s.spray)
     s.cut = Math.max(0, s.cut - dt)
     if (s.rpm >= REDLINE) s.cut = 0.07 // the limiter drops fuel for a moment, then lets it back in
     const rate = s.cut > 0 ? -3800 : gap > 0 ? Math.min(up, gap * 7) : Math.max(-4300, gap * 4)
@@ -96,16 +107,17 @@ export function step(dt, slow, paused) {
   s.blowoff = Math.max(0, s.blowoff - dt * 2.2)
 
   s.torque = on && !map.free ? torqueAt(s.rpm) * clamp(s.load) * (car.turbo ? lerp(0.55, 1, clamp(s.boost / MAX_BOOST)) : 1) : 0
+  if (on && !map.free) s.torque += (s.spray * SHOT * 735.5 * 30) / (Math.PI * Math.max(SHOT_FROM, s.rpm)) // a fixed shot of power, so it shoves hardest low down
   finish(s, dt, slow, paused, on, 1 - Math.exp(-dt * 10))
 }
 
 function finish(s, dt, slow, paused, on, k) {
   s.kw = (s.torque * s.rpm * Math.PI) / 30000
-  s.heat += ((on ? clamp(0.12 + s.load * (s.rpm / 6200)) : 0) - s.heat) * (1 - Math.exp(-dt * (on ? 0.55 : 0.25)))
+  s.heat += (0.22 * s.spray + (on ? clamp(0.12 + s.load * (s.rpm / 6200)) : 0) - s.heat) * (1 - Math.exp(-dt * (on ? 0.55 : 0.25)))
   // ECU view: timing, mixture and injection that go with this speed and load.
   const e = car.ecu, x = Math.min(1.1, s.rpm / REDLINE)
-  s.advance = lerp(s.advance, on ? 9 + 27 * smooth(0.08, 0.6, x) - s.load * (car.turbo ? 17 - 7 * x : 9 - 4 * x) : 0, k)
-  s.lambda = lerp(s.lambda, s.load > 0.75 ? lerp(1, e.rich, smooth(0.75, 1, s.load)) : 1, k)
+  s.advance = lerp(s.advance, on ? 9 + 27 * smooth(0.08, 0.6, x) - s.load * (car.turbo ? 17 - 7 * x : 9 - 4 * x) - 4 * s.spray : 0, k) // timing comes back 4 degrees for a 100 shot
+  s.lambda = lerp(s.lambda, s.load > 0.75 ? lerp(1, e.rich, smooth(0.75, 1, s.load)) - 0.05 * s.spray : 1, k)
   s.pulse = !on || !s.fuel ? 0 : 0.6 + s.load * (car.turbo ? 4.2 : 3.4)
   s.rail = lerp(s.rail, s.rpm > 100 ? e.rail * (0.28 + 0.72 * clamp(0.15 + s.load)) : 0, k)
   s.high = !!e.vtec && on && s.rpm > e.vtec - (s.high ? 250 : 0) && s.load > 0.35

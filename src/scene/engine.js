@@ -19,7 +19,7 @@ const { fireAt: FIRE_AT, throw: THROW, rod: ROD } = CARS.m4
 const PITCH = 0.91, BORE = 0.42, DECK = 2.2
 export const cylX = (c) => 2.275 - c * PITCH
 const SIX = [0, 1, 2, 3, 4, 5]
-const DEG = Math.PI / 180
+const DEG = Math.PI / 180, NITROUS = new THREE.Color('#5aa8ff') // the flame burns blue-white on nitrous
 const CAM_Y = 3.36, CAM_Z = 0.58
 
 export function buildEngine() {
@@ -123,7 +123,7 @@ export function buildEngine() {
         rodM[c].position.set(cylX(c), qy, qz); rodM[c].rotation.x = Math.atan2(-qz, py - qy)
         const f = flame(d), m = flames[c], room = Math.max(0.09, 2.3 - (py + 0.33))
         m.visible = flags.burn && f > 0.02; m.material.opacity = f; m.scale.set(1, Math.min(1, room / 0.6), 1); m.position.y = py + 0.33 + Math.min(0.3, room * 0.45)
-        m.material.color.setHSL(0.075 - 0.04 * (d / 130), 1, 0.45 + 0.3 * f)
+        m.material.color.setHSL(0.075 - 0.04 * (d / 130), 1, 0.45 + 0.3 * f); if (sim.spray) m.material.color.lerp(NITROUS, sim.spray * 0.8)
       }
     })
 

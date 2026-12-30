@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { onFrame } from '../scene/stage.js'
-import { sim, car, map, FIRE, IDLE, REDLINE, cycle, flame, toggleEngine, throttleFor, loadCar } from '../sim.js'
+import { sim, car, map, SHOT, SHOT_FROM, FIRE, IDLE, REDLINE, cycle, flame, toggleEngine, throttleFor, loadCar } from '../sim.js'
 import { useStore, setState, get } from '../store.js'
 import { wake, sound, startClip, startUp, stopClip } from '../audio.js'
 import { recordingOf } from '../recorded.js'
@@ -69,19 +69,46 @@ function Hold() {
   )
 }
 
-function Accelerator() {
-  const phase = useStore((s) => s.phase), voice = useStore((s) => s.voice), sound = useStore((s) => s.sound), pct = useRef(), lvl = useRef(), plate = useRef(), held = useRef(false)
-  useEffect(() => onFrame(() => { pct.current.textContent = `${Math.round(sim.throttle * 100)} %`; lvl.current.style.transform = `scaleX(${sim.throttle.toFixed(3)})`; plate.current.style.transform = `rotateX(${(-34 * sim.throttle).toFixed(1)}deg)` }), [])
+const still = (e) => e.preventDefault()
+const keyed = (f) => (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); f() } }
+const grab = (e, f) => { e.currentTarget.setPointerCapture?.(e.pointerId); if (sound.clip) stopClip(); spark(); f() }
+
+/** The metal pedal. Hold it down. */
+export function Pedal() {
+  const plate = useRef(), lift = () => { sim.pedal = 0 }, floor = () => { sim.pedal = 1 }
+  useEffect(() => onFrame(() => { plate.current.style.transform = `rotateX(${(-34 * sim.throttle).toFixed(1)}deg)` }), [])
+  return <button className="pedal" aria-label="Accelerator, press and hold" onPointerDown={(e) => grab(e, floor)} onPointerUp={lift} onPointerCancel={lift} onLostPointerCapture={lift} onBlur={lift} onKeyDown={keyed(() => { spark(); floor() })} onKeyUp={lift} onContextMenu={still}><i ref={plate} /><u /></button>
+}
+
+/** Nitrous: hold it down. It floors the throttle and sprays for as long as the bottle lasts. */
+export function Nitrous() {
+  const root = useRef(), word = useRef(), off = () => { sim.nos = false }, go = () => { sim.nos = true }
+  useEffect(() => { let t = 1; return onFrame((dt) => { const r = root.current; r.style.setProperty('--left', sim.bottle.toFixed(3)); r.classList.toggle('spray', sim.spray > 0.3); if ((t += dt) < 0.08) return; t = 0; word.current.textContent = sim.spray > 0.3 ? `+${SHOT} PS` : sim.nos && sim.bottle <= 0.01 ? 'Empty' : sim.nos && sim.rpm < SHOT_FROM ? 'Arming' : `${Math.round(sim.bottle * 100)} %` }) }, [])
+  return <button className="nitrous" ref={root} aria-label={`Nitrous, press and hold for ${SHOT} PS more`} onPointerDown={(e) => grab(e, go)} onPointerUp={off} onPointerCancel={off} onLostPointerCapture={off} onBlur={off} onKeyDown={keyed(() => { spark(); go() })} onKeyUp={off} onContextMenu={still}><b>Nitrous</b><span ref={word}>100 %</span><i /></button>
+}
+
+/** Start, nitrous and accelerator on the main view, for screens where the side panel is tucked away. */
+export function Controls() {
+  const phase = useStore((s) => s.phase), voice = useStore((s) => s.voice)
+  return <div className="controls" role="group" aria-label="Drive">{phase !== 'running' && <Starter phase={phase} voice={voice} />}<Nitrous /><div><Pedal /><span>Gas</span></div></div>
+}
+
+function Starter({ phase, voice }) {
+  const held = useRef(false)
   const down = () => { wake(); if (sim.phase === 'off') { held.current = true; toggleEngine(); startUp(voice) } else if (sim.phase === 'running') { toggleEngine(); sim.hold = 0; sim.brake = 0 } }
   const up = () => { if (held.current && sim.phase === 'cranking') { sim.script?.stop(); toggleEngine() } held.current = false } // let go too early and it never catches
-  const lift = () => { sim.pedal = 0 }
-  const key = (f) => (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); f() } }
+  return <button className={`start ${phase}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); if (sound.clip) stopClip(); down() }} onPointerUp={up} onPointerCancel={up} onKeyDown={keyed(down)} onKeyUp={up} onContextMenu={still}><i />{phase === 'running' ? 'Stop engine' : phase === 'cranking' ? 'Cranking…' : 'Start engine'}</button>
+}
+
+function Accelerator() {
+  const phase = useStore((s) => s.phase), voice = useStore((s) => s.voice), on = useStore((s) => s.sound), pct = useRef(), lvl = useRef()
+  useEffect(() => onFrame(() => { pct.current.textContent = `${Math.round(sim.throttle * 100)} %`; lvl.current.style.transform = `scaleX(${sim.throttle.toFixed(3)})` }), [])
   return (
-    <Sec n="07" title="Engine + accelerator" note={sound ? 'Sound on' : 'Sound off'}>
+    <Sec n="07" title="Engine + accelerator" note={on ? 'Sound on' : 'Sound off'}>
       <div className="gas">
-        <button className="pedal" aria-label="Accelerator, press and hold" onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); spark(); sim.pedal = 1 }} onPointerUp={lift} onPointerCancel={lift} onLostPointerCapture={lift} onBlur={lift} onKeyDown={key(() => { spark(); sim.pedal = 1 })} onKeyUp={lift} onContextMenu={(e) => e.preventDefault()}><i ref={plate} /><u /></button>
+        <Pedal />
         <div>
-          <button className={`start ${phase}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); down() }} onPointerUp={up} onPointerCancel={up} onKeyDown={key(down)} onKeyUp={up} onContextMenu={(e) => e.preventDefault()}><i />{phase === 'running' ? 'Stop engine' : phase === 'cranking' ? 'Cranking…' : 'Start engine'}</button>
+          <Starter phase={phase} voice={voice} />
           <small>{phase === 'running' ? 'Press to switch off' : 'Press and hold to crank'}</small>
           <p><b className="big" ref={pct}>0 %</b> throttle</p><div className="lvl"><i ref={lvl} /></div>
         </div>
@@ -104,6 +131,7 @@ function Recording() {
       <button className={`start ${playing ? 'running' : ''}`} onClick={go}><i />{playing ? 'Stop the clip' : 'Play original clip'}</button><div className="lvl"><i ref={bar} /></div>
       <p>The untouched recording. The engine follows the revs measured from it.{rec.note && ` ${rec.note}`}</p>
       {rec.credits.map((c) => <p key={c.page} className="credit"><a href={c.page} target="_blank" rel="noreferrer">{c.title}</a> by {c.by}, <a href={c.licenseUrl} target="_blank" rel="noreferrer">{c.license}</a>. {c.changed || 'Trimmed and converted'}.</p>)}
+      <p>Nitrous hiss: <a href="https://freesound.org/people/brunoboselli/sounds/457294/" target="_blank" rel="noreferrer">Air pressure release</a> by brunoboselli, CC0.</p>
     </section>
   )
 }

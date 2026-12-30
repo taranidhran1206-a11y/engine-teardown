@@ -38,6 +38,12 @@ function prepare(buffer, map) {
 const at = (r, arr, t) => { const f = Math.max(0, Math.min(arr.length - 1.001, t / r.hop)), i = Math.floor(f); return arr[i] + (arr[i + 1] - arr[i]) * (f - i) }
 
 const LEN = 0.17, LAP = 0.045
+/** A short extra sound that sits beside the page's recordings. */
+export async function loadSample(ctx, name) {
+  for (const f of FOLDERS) try { const r = await fetch(`${f}${name}.mp3`); if (r.ok) return await ctx.decodeAudioData(await r.arrayBuffer()) } catch { /* try the next place */ }
+  return null
+}
+
 export function makePlayer(ctx, out) {
   let rec = null, covers = true, next = 0, prev = null, lastRpm = 0, slope = 0, live = []
   const level = ctx.createGain(); level.gain.value = 0; level.connect(out)

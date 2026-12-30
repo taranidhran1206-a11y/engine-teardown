@@ -4,7 +4,7 @@ import { sim, cycle, pinY, lift, flame, LOBE, REDLINE, MAX_BOOST, strokeOf } fro
 import { makeKit } from './kit.js'
 import { inlineAir, boxerAir } from './air.js'
 
-const DEG = Math.PI / 180
+const DEG = Math.PI / 180, NITROUS = new THREE.Color('#5aa8ff') // the flame burns blue-white on nitrous
 const sin = (d) => Math.sin(d * DEG), cos = (d) => Math.cos(d * DEG)
 
 /** Notes that only make sense for one engine; everything else uses the general text. */
@@ -143,7 +143,7 @@ export function buildVee(car) {
       for (const { q, rod, g, m } of run) {
         const d = cycle(q.c), a = d * DEG, py = pinY(d), qy = T * Math.cos(a), qz = -T * Math.sin(a), top = D + 0.12, room = Math.max(0.09, top - (py + 0.33)), f = flame(d)
         g.position.y = py; rod.position.set(q.x, qy, qz); rod.rotation.x = Math.atan2(-qz, py - qy)
-        m.visible = kit.flags.burn && f > 0.02; m.material.opacity = f; m.scale.set(1, Math.min(1, room / 0.6), 1); m.position.y = py + 0.33 + Math.min(0.3, room * 0.45); m.material.color.setHSL(0.075 - 0.04 * (d / 130), 1, 0.45 + 0.3 * f)
+        m.visible = kit.flags.burn && f > 0.02; m.material.opacity = f; m.scale.set(1, Math.min(1, room / 0.6), 1); m.position.y = py + 0.33 + Math.min(0.3, room * 0.45); m.material.color.setHSL(0.075 - 0.04 * (d / 130), 1, 0.45 + 0.3 * f); if (sim.spray) m.material.color.lerp(NITROUS, sim.spray * 0.8)
       }
     })
 

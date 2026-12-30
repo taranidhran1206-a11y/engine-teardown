@@ -12,6 +12,7 @@ const listeners = new Set()
 export const onFrame = (f) => (listeners.add(f), () => listeners.delete(f))
 
 const SHELL = new Set(['block', 'head', 'camcover', 'topcover', 'timingcover', 'pan', 'frontcover', 'frontmanifold', 'rearmanifold', 'manifold', 'flywheel', 'mounts', 'heatshield', 'liners', 'coils', 'harness', 'camcaps'])
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const LABELS = ['topcover', 'coils', 'camcover', 'intakecam', 'head', 'pistons', 'block', 'crank', 'pan', 'chain', 'timingcover', 'flywheel', 'frontturbine', 'rearcompressor', 'frontdownpipe', 'manifold', 'cooler', 'chargepipe', 'airbox', 'damper', 'gasket']
 
 /** Each page can restyle the stage: colours, label set, teardown style and grouping. */
@@ -121,6 +122,7 @@ export function createStage(canvas, labelRoot, svg, { theme = paintLook, labelSe
     cam.dist = settled ? cam.dist + (want - cam.dist) * (1 - Math.exp(-dt * 6)) : want; settled = W > 50
     cam.target.lerp(goal, 1 - Math.exp(-dt * 6))
     camera.position.set(Math.sin(cam.az) * Math.cos(cam.el), Math.sin(cam.el), Math.cos(cam.az) * Math.cos(cam.el)).multiplyScalar(cam.dist).add(cam.target)
+    if (sim.spray && !calm) { const q = 0.035 * sim.spray * (cam.dist / 30); camera.position.x += (Math.random() - 0.5) * q; camera.position.y += (Math.random() - 0.5) * q }
     camera.lookAt(cam.target); camera.updateMatrixWorld()
     floor.position.y = strip ? THREE.MathUtils.lerp(whole.floor, core.floor, bare) : -1.95 - 2.1 * k
     key.target.position.copy(cam.target)
@@ -157,7 +159,7 @@ export function createStage(canvas, labelRoot, svg, { theme = paintLook, labelSe
   })
   const v = new THREE.Vector3()
   function drawLabels() {
-    const s = get(), fw = W - pad.l - pad.r, cols = fw > 560, mid = pad.l + fw / 2, L = [], R = []
+    const s = get(), fw = W - pad.l - pad.r, cols = fw > 560 && H - pad.t - pad.b > 260, mid = pad.l + fw / 2, L = [], R = []
     for (const l of labels) {
       const hidden = strip ? l.p.gone > 0.3 || shown < (l.p.label ?? strip.after?.[l.id] ?? 0) : shown < 0.45 && ['pistons', 'crank', 'intakecam', 'gasket', 'chain', 'cooler', 'coils'].includes(l.id) && !s.xray
       l.on = (s.labels && cols && !hidden && !(s.isolated && l.p.group !== s.isolated) && !(focus && s.selected)) || (l.id === s.selected && cols)
@@ -166,11 +168,12 @@ export function createStage(canvas, labelRoot, svg, { theme = paintLook, labelSe
       l.w ||= l.el.offsetWidth; (l.x < mid ? L : R).push(l)
     }
     const top = pad.t + 14, gap = 23, side = labelRoot.nextElementSibling?.matches('.side') ? labelRoot.nextElementSibling : null
+    const pedals = canvas.parentElement.querySelector('.controls'), floorR = pedals && !s.selected ? Math.min(H - pad.b - 14, pedals.offsetTop - 14) : H - pad.b - 14 // keep names off the car and the pedals
     const floorL = side && !s.selected ? Math.min(H - pad.b - 14, side.offsetTop - 14) : H - pad.b - 14
     for (const [col, left] of [[L, true], [R, false]]) {
       col.sort((a, b) => a.ay - b.ay)
       const edge = near && col.length ? (left ? Math.min(...col.map((l) => l.x)) - 44 : Math.max(...col.map((l) => l.x)) + 44) : null
-      const bottom = left ? floorL : H - pad.b - 14
+      const bottom = left ? floorL : floorR
       let y = top; for (const l of col) { l.ty = Math.max(y, l.ay); y = l.ty + gap }
       let over = y - gap - bottom; if (over > 0) for (let i = col.length - 1; i >= 0; i--) { const lim = bottom - (col.length - 1 - i) * gap; col[i].ty = Math.min(col[i].ty, lim) }
       for (const l of col) {
