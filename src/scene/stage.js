@@ -194,7 +194,7 @@ export function createStage(canvas, labelRoot, svg, { theme = paintLook, labelSe
     const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.12, raw); last = now
     const s = get()
     for (let left = Math.min(0.25, raw); left > 0; left -= 0.02) step(Math.min(left, 0.02), s.slow, s.paused)
-    updateAudio(s.sound, s.voice)
+    updateAudio(s.sound, s.voice, raw)
     if (document.hidden) return
     eng.pose(dt, s.slow, s.paused); moveCamera(dt); strip ? stripTo(shown, s) : eng.explode(shown)
     if (s.flow) flow.step(dt)

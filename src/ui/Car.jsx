@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { onFrame } from '../scene/stage.js'
 import { sim } from '../sim.js'
+import { CARS } from '../cars.js'
 import { ART } from './carArt.jsx'
 
 const SPOKES = Array.from({ length: 10 }, (_, i) => i * 36)
@@ -20,7 +21,27 @@ function Wheel({ x, r, caliper = '#1c62b7' }) {
   )
 }
 
-const NAMES = { m4: 'BMW M4', gt3: 'Porsche 911 GT3', f488: 'Ferrari 488 GTB', huracan: 'Lamborghini Huracán' }
+const Defs = ({ id, body }) => (
+  <defs>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".5" /><stop offset=".33" stopColor="#fff" stopOpacity=".06" /><stop offset=".62" stopColor="#000" stopOpacity=".1" /><stop offset="1" stopColor="#000" stopOpacity=".5" /></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3c454c" /><stop offset=".55" stopColor="#14181b" /><stop offset="1" stopColor="#29313a" /></linearGradient>
+    <clipPath id={`body-${id}`}><path d={body} /></clipPath>
+  </defs>
+)
+const Shell = ({ id, wheels, paint }) => <g clipPath={`url(#body-${id})`}><path d="M-4-12h494v138H-4z" fill="var(--car)" /><path d="M-4-12h494v138H-4z" fill="url(#shade)" />{paint}{wheels.map((x) => <circle key={x} cx={x} cy="105" r="42.500" fill="none" stroke="#fff" strokeOpacity=".32" strokeWidth="2.4" />)}</g>
+
+/** The same drawing, parked: for the garage. */
+export function CarStill({ id, color }) {
+  const { wheels, body, paint, over, caliper } = ART[id]
+  return (
+    <svg className="car" viewBox="-4 -12 490 156" style={{ '--car': color }} aria-hidden="true">
+      <Defs id={id} body={body} /><ellipse cx="240" cy="139" rx="232" ry="4.5" fill="#000" opacity=".28" />
+      <path d={`M${wheels[0] - 60} 100H${wheels[1] + 46}V124H${wheels[0] - 60}z`} fill="#0c0d0e" /><Shell id={id} wheels={wheels} paint={paint} />{over}
+      {wheels.map((x) => <Wheel key={x} x={x} caliper={caliper} />)}
+    </svg>
+  )
+}
+
 /** Side view, drawn to each car's real length, height and wheelbase at one shared scale. */
 export default function Car({ puff = false, id = 'm4' }) {
   const { wheels, body, paint, over, bay: B, tail, caliper } = ART[id], root = useRef(), smoke = useRef(), a = useRef(), b = useRef(), bay = useRef(), turn = useRef(0), age = useRef([])
@@ -34,17 +55,13 @@ export default function Car({ puff = false, id = 'm4' }) {
     ;[...smoke.current.children].forEach((c, i) => { const n = smoke.current.children.length; age.current[i] = ((age.current[i] ?? i / n) + dt * (0.45 + sim.load)) % 1; const t = age.current[i]; c.setAttribute('cx', tail[0] - t * (22 + 46 * sim.load)); c.setAttribute('cy', tail[1] - t * 16 + Math.sin(i * 9) * 5 * t); c.setAttribute('r', 2 + t * 11); c.style.opacity = sim.phase === 'running' ? (1 - t) * (0.16 + 0.3 * sim.load) : 0 })
   }), [puff, tail])
   return (
-    <svg className="car" viewBox="-4 -4 490 148" role="img" aria-label={`Side view of a ${NAMES[id]} with the engine position marked`}>
-      <defs>
-        <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".5" /><stop offset=".33" stopColor="#fff" stopOpacity=".06" /><stop offset=".62" stopColor="#000" stopOpacity=".1" /><stop offset="1" stopColor="#000" stopOpacity=".5" /></linearGradient>
-        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#3c454c" /><stop offset=".55" stopColor="#14181b" /><stop offset="1" stopColor="#29313a" /></linearGradient>
-        <clipPath id="body"><path d={body} /></clipPath>
-      </defs>
+    <svg className="car" viewBox="-4 -12 490 156" role="img" aria-label={`Side view of a ${CARS[id].model} with the engine position marked`}>
+      <Defs id={id} body={body} />
       <ellipse cx="240" cy="139" rx="232" ry="4.5" fill="#000" opacity=".32" />
       {puff && <g ref={smoke}>{Array.from({ length: 9 }, (_, i) => <circle key={i} fill="var(--smoke)" opacity="0" />)}</g>}
       <g ref={root}>
         <path d={`M${wheels[0] - 60} 100H${wheels[1] + 46}V124H${wheels[0] - 60}z`} fill="#0c0d0e" />
-        <g clipPath="url(#body)"><path d="M-4-4h494v130H-4z" fill="var(--car)" /><path d="M-4-4h494v130H-4z" fill="url(#shade)" />{paint}{wheels.map((x) => <circle key={x} cx={x} cy="105" r="42.500" fill="none" stroke="#fff" strokeOpacity=".32" strokeWidth="2.4" />)}</g>
+        <Shell id={id} wheels={wheels} paint={paint} />
         {over}
       </g>
       <Wheel x={wheels[0]} r={a} caliper={caliper} /><Wheel x={wheels[1]} r={b} caliper={caliper} />

@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { onFrame } from '../scene/stage.js'
-import { sim, car, map, FIRE, IDLE, REDLINE, cycle, flame, toggleEngine, throttleFor } from '../sim.js'
+import { sim, car, map, FIRE, IDLE, REDLINE, cycle, flame, toggleEngine, throttleFor, loadCar } from '../sim.js'
 import { useStore, setState } from '../store.js'
-import { wake } from '../audio.js'
+import { wake, sound, startClip, stopClip } from '../audio.js'
+import { recordingOf } from '../recorded.js'
 
 const every = (ms, f) => { let t = 1e9; return onFrame((dt) => { if ((t += dt * 1000) >= ms) { t = 0; f() } }) }
 const Sec = ({ n, title, note, children }) => <section className="sec"><header><h2>{n} / {title}</h2><span>{note}</span></header>{children}</section>
@@ -85,8 +86,25 @@ function Accelerator() {
           <p><b className="big" ref={pct}>0 %</b> throttle</p><div className="lvl"><i ref={lvl} /></div>
         </div>
       </div>
-      <div className="seg half">{[['street', 'Street', 'Flaps shut'], ['track', 'Track', 'Flaps open']].map(([k, n, d]) => <button key={k} className={voice === k ? 'on' : ''} aria-pressed={voice === k} onClick={() => { wake(); setState({ voice: k, sound: true }) }}><span>{d}</span><b>{n}</b></button>)}</div>
+      <div className="seg half">{[...(recordingOf(car.id) ? [['real', 'Real', 'Recorded']] : []), ['street', 'Street', 'Synth'], ['track', 'Track', 'Synth']].map(([k, n, d]) => <button key={k} className={voice === k || (k === 'street' && voice === 'real' && !recordingOf(car.id)) ? 'on' : ''} aria-pressed={voice === k} onClick={() => { wake(); setState({ voice: k, sound: true }) }}><span>{d}</span><b>{n}</b></button>)}</div>
     </Sec>
+  )
+}
+
+/** The real car: play its clip untouched, and say whose recording it is. */
+function Recording() {
+  const rec = recordingOf(car.id), [playing, setPlaying] = useState(false), bar = useRef(), state = useRef()
+  useEffect(() => every(60, () => { const c = sound.clip; if (bar.current) bar.current.style.transform = `scaleX(${c ? c.time() / c.length : 0})`; if (state.current) state.current.textContent = c ? `${c.time().toFixed(0)} / ${c.length.toFixed(0)} s` : sound.state === 'loading' ? 'Loading' : sound.state === 'real' ? 'Ready' : rec ? 'Real audio' : 'Synth only' }), [rec])
+  useEffect(() => () => stopClip(), [])
+  if (!rec) return null
+  const go = () => { if (playing) return stopClip(); wake(); setState({ sound: true, paused: false }); if (car.clipMap != null) { loadCar(car.id, car.clipMap); setState({ map: car.clipMap }) }
+    let tries = 0; const t = setInterval(() => { if (startClip(() => setPlaying(false))) { setPlaying(true); clearInterval(t) } else if (sound.state === 'none' || ++tries > 200) clearInterval(t) }, 60) }
+  return (
+    <section className="sec real"><header><h2>08 / Real recording</h2><span ref={state}>Real audio</span></header>
+      <button className={`start ${playing ? 'running' : ''}`} onClick={go}><i />{playing ? 'Stop the clip' : 'Play original clip'}</button><div className="lvl"><i ref={bar} /></div>
+      <p>The untouched recording. The engine follows the revs measured from it.{rec.note && ` ${rec.note}`}</p>
+      {rec.credits.map((c) => <p key={c.page} className="credit"><a href={c.page} target="_blank" rel="noreferrer">{c.title}</a> by {c.by}, <a href={c.licenseUrl} target="_blank" rel="noreferrer">{c.license}</a>. Trimmed and converted.</p>)}
+    </section>
   )
 }
 
@@ -98,7 +116,7 @@ export default function Left() {
       <Sec n="02" title={car.turbo ? 'Boost' : 'Intake vacuum'} note="Bar, simulated"><Boost /></Sec>
       <Sec n="03" title="Output" note={map.free ? 'Neutral, no load' : 'Approx. dyno curve'}><Output /></Sec>
       <Sec n="04" title="Firing order" note={car.gaps}><Firing /></Sec>
-      <Hold /><Accelerator />
+      <Hold /><Accelerator /><Recording />
     </aside>
   )
 }

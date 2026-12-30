@@ -1,4 +1,5 @@
 import { sim, car, REDLINE } from './sim.js'
+import { loadRecording, makePlayer, playOriginal } from './recorded.js'
 
 // The engine note is synthesised: layers of one repeated 720-degree cycle, crossfaded by speed.
 let ctx, master, layers = [], hiss, hissGain, whistle, whistleGain, starter, starterGain, body
@@ -40,31 +41,48 @@ function tune() {
   layers = REF.map((rpm) => { const g = gain(0, drive); return { rpm, g, src: loop(cycleBuffer(rpm), g) } })
 }
 
+let player, clip, wanted, synthBus
+/** 'real' once the recording is in, 'loading' while it is not, 'none' if this car or page has no recording. */
+export const sound = { state: 'none', clip: null }
+function fetchReal() {
+  if (wanted === car.id) return
+  wanted = car.id; const id = car.id; stopClip(); player.hush(); player.set(null); sound.state = 'loading'
+  loadRecording(ctx, id).then((r) => { if (wanted !== id) return; player.set(r); player.rec = r; sound.state = r ? 'real' : 'none' })
+}
+export function startClip(done) {
+  wake(); if (!player?.rec || clip) return false
+  sim.hold = sim.brake = sim.pedal = 0; if (sim.phase !== 'running') { sim.phase = 'running'; sim.onPhase?.('running') }
+  player.hush(); clip = playOriginal(ctx, player.rec, master, () => { clip = null; sound.clip = null; sim.replay = null; done?.() }); sound.clip = clip; sim.replay = () => clip ? clip.rpm() : sim.rpm; return true
+}
+export function stopClip() { clip?.stop() }
+
 export function wake() { // call from a click
   try {
     if (!ctx) {
       ctx = new (window.AudioContext || window.webkitAudioContext)()
       const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.connect(ctx.destination)
-      master = gain(0, comp)
+      master = gain(0, comp); synthBus = gain(1, master); player = makePlayer(ctx, master)
       body = ctx.createBiquadFilter(); body.type = 'lowpass'; body.frequency.value = 900; body.Q.value = 0.5
       drive = ctx.createWaveShaper(); const c = new Float32Array(1024)
       for (let i = 0; i < 1024; i++) c[i] = Math.tanh((i / 512 - 1) * 2.4)
-      drive.curve = c; drive.connect(body); body.connect(master)
+      drive.curve = c; drive.connect(body); body.connect(synthBus)
       const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = noise.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-      hissGain = gain(0, master); hiss = ctx.createBiquadFilter(); hiss.type = 'bandpass'; hiss.Q.value = 0.8; hiss.connect(hissGain); loop(noise, hiss)
-      whistleGain = gain(0, master); whistle = ctx.createOscillator(); whistle.connect(whistleGain); whistle.start()
+      hissGain = gain(0, synthBus); hiss = ctx.createBiquadFilter(); hiss.type = 'bandpass'; hiss.Q.value = 0.8; hiss.connect(hissGain); loop(noise, hiss)
+      whistleGain = gain(0, synthBus); whistle = ctx.createOscillator(); whistle.connect(whistleGain); whistle.start()
       starterGain = gain(0, master); starter = ctx.createOscillator(); starter.type = 'sawtooth'
       const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 900; starter.connect(sf); sf.connect(starterGain); starter.start()
     }
-    tune(); ctx.resume?.()
+    tune(); fetchReal(); ctx.resume?.()
   } catch { ctx = null }
 }
 
-export function updateAudio(on, voice) {
+export function updateAudio(on, voice, dt = 0.016) {
   const open = voice === 'track' ? 1.5 : 1
   if (!ctx) return
-  tune()
+  tune(); fetchReal()
+  const real = voice === 'real' && player.ready && !document.hidden
+  player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && sim.phase !== 'cranking') ? 0 : 1, ctx.currentTime, 0.03)
   const now = ctx.currentTime, to = (p, v, k = 0.03) => p.setTargetAtTime(v, now, k), { rpm, load, turbo, blowoff, phase, cut } = sim
   to(master.gain, on && !document.hidden ? 0.5 : 0, 0.05)
   const lvl = phase === 'running' ? 0.3 + 0.5 * load + 0.18 * (rpm / REDLINE) : phase === 'cranking' ? 0.16 : Math.min(0.25, rpm / 3000)

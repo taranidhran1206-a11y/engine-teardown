@@ -3,7 +3,7 @@ import { createStage, onFrame } from '../scene/stage.js'
 import { sim, car, FIRE, loadCar, cycle, strokeOf, pressure } from '../sim.js'
 import { CARS } from '../cars.js'
 import { useStore, setState, get } from '../store.js'
-import Car from '../ui/Car.jsx'
+import Car, { CarStill } from '../ui/Car.jsx'
 import Left from './Left.jsx'
 import Right from './Right.jsx'
 import { ACCENTS, ASSEMBLIES, PAPER, labelSet, layerName, paintsFor, regroup, strip, theme } from './config.js'
@@ -27,11 +27,22 @@ function Top() {
   return (
     <header className="top">
       <div className="brand"><h1>{car.engine} /</h1></div>
-      <nav className="cars" aria-label="Car">{garage.map((c) => <button key={c.id} aria-pressed={s.car === c.id} onClick={() => swap(c.id)}>{c.name}</button>)}</nav>
-      <select className="pick" id="car" aria-label="Car" value={s.car} onChange={(e) => swap(e.target.value)}>{garage.map((c) => <option key={c.id} value={c.id}>{c.make} {c.name}</option>)}</select>
+      <button className="pick" aria-haspopup="dialog" aria-expanded={s.garage} onClick={() => setState({ garage: !s.garage, data: false, panel: false })}>{car.make} {car.name}<i /></button>
       <div className="reads" ref={r}>{[['Rpm', '0', 'hot'], [car.turbo ? 'Boost' : 'Vacuum', '0.00 bar', 'mid'], ['Session uptime', '00:00:00', 'wide'], ['Revolutions since you arrived', '0', 'wide rev'], ['Status', 'Stopped', 'hot mid']].map(([n, v, c]) => <div key={n} className={c}><span>{n}</span><b>{v}</b></div>)}</div>
       <button className="drawer" aria-pressed={s.data} onClick={() => setState({ data: !s.data, panel: false })}>Data</button><button className="drawer" aria-pressed={s.panel} onClick={() => setState({ panel: !s.panel, data: false })}>Parts</button>
     </header>
+  )
+}
+
+/** Every car, drawn to one scale. */
+function Garage() {
+  const now = useStore((s) => s.car), first = useRef()
+  useEffect(() => { first.current?.focus() }, [])
+  return (
+    <div className="garage" role="dialog" aria-modal="true" aria-label="Choose a car">
+      <header><h2>Garage</h2><button onClick={() => setState({ garage: false })}>Close</button></header>
+      <ul>{garage.map((c) => <li key={c.id}><button ref={c.id === now ? first : null} aria-current={c.id === now} onClick={() => { setState({ garage: false }); swap(c.id) }}><CarStill id={c.id} color={paintsFor(c.id)[0][1].fill} /><b>{c.make} {c.name}</b><span>{c.layout}, {c.aspiration.toLowerCase()}</span><em>{c.maps[0].note}</em></button></li>)}</ul>
+    </div>
   )
 }
 
@@ -87,8 +98,8 @@ function Card({ parts }) {
 }
 
 export default function App() {
-  const id = useStore((s) => s.car), next = useStore((s) => s.swapping)
-  return <><Bench key={id} />{next && <div className="swap" role="status">{CARS[next].make} {CARS[next].name}<span>Assembling the {CARS[next].layout.toLowerCase()}…</span></div>}</>
+  const id = useStore((s) => s.car), next = useStore((s) => s.swapping), open = useStore((s) => s.garage)
+  return <><Bench key={id} />{open && <Garage />}{next && <div className="swap" role="status">{CARS[next].make} {CARS[next].name}<span>Assembling the {CARS[next].layout.toLowerCase()}…</span></div>}</>
 }
 
 function Bench() {
@@ -100,7 +111,7 @@ function Bench() {
     sim.onPhase = (phase) => setState({ phase })
     const key = (e) => {
       const typing = e.target.closest?.('input,button')
-      if (e.code === 'Escape') setState({ selected: null, isolated: null, panel: false, data: false })
+      if (e.code === 'Escape') setState({ selected: null, isolated: null, panel: false, data: false, garage: false })
       if (e.code === 'Space' && !typing) { e.preventDefault(); setState({ paused: !get().paused }) }
       if (e.code === 'KeyE') setState({ explode: get().explode > 0.5 ? 0 : 1 })
       if (e.code === 'KeyW' && !e.repeat) sim.pedal = 1

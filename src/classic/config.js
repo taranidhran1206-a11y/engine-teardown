@@ -16,7 +16,7 @@ export function regroup(parts) {
   for (const p of parts) {
     if (p.group === 'timing') p.group = 'head'
     if (p.group === 'aux') p.group = 'block'
-    if (/frontmanifold|rearmanifold|downpipe|heatshield/.test(p.id)) p.group = 'exhaust'
+    if (/frontmanifold|rearmanifold|exhaustmanifold|downpipe|heatshield/.test(p.id)) p.group = 'exhaust'
     const code = ASSEMBLIES.find((a) => a.id === p.group).code
     n[code] = (n[code] || 0) + 1; p.code = `${code}-${String(n[code]).padStart(2, '0')}`
   }
@@ -70,6 +70,24 @@ export const ACCENTS = {
   borealis: { car: 'huracan', name: 'Arancio Borealis', fill: '#e4570c', on: '#16110d', light: '#b04005', dark: '#ff8a45' },
   mantis: { car: 'huracan', name: 'Verde Mantis', fill: '#5cb82c', on: '#10160c', light: '#33761a', dark: '#8be35c' },
   cepheus: { car: 'huracan', name: 'Blu Cepheus', fill: '#1592cf', on: '#0b1318', light: '#0b6a9b', dark: '#58c4f7' },
+  bayside: { car: 'r34', name: 'Bayside Blue', fill: '#1c55c4', on: '#ffffff', light: '#184bae', dark: '#7aa8ff' },
+  midnight: { car: 'r34', name: 'Midnight Purple', fill: '#4a2f7d', on: '#ffffff', light: '#4a2f7d', dark: '#b99cf5' },
+  active: { car: 'r34', name: 'Active Red', fill: '#c4131f', on: '#ffffff', light: '#b8101b', dark: '#ff6a5c' },
+  renaissance: { car: 'supra', name: 'Super Red', fill: '#cc1420', on: '#ffffff', light: '#bb0f1a', dark: '#ff6a5c' },
+  alpineyellow: { car: 'supra', name: 'Solar Yellow', fill: '#f3bd12', on: '#17170f', light: '#7b5f00', dark: '#f8ca34' },
+  royal: { car: 'supra', name: 'Royal Sapphire', fill: '#1d4f9e', on: '#ffffff', light: '#1d4f9e', dark: '#7fb0ff' },
+  tripleyellow: { car: 'mustang', name: 'Triple Yellow', fill: '#f2c80f', on: '#17170f', light: '#7a6100', dark: '#f8d331' },
+  racered: { car: 'mustang', name: 'Race Red', fill: '#cf1420', on: '#ffffff', light: '#bd0f1a', dark: '#ff6a5c' },
+  impact: { car: 'mustang', name: 'Deep Impact Blue', fill: '#1b3f92', on: '#ffffff', light: '#1b3f92', dark: '#86a9ff' },
+  rally: { car: 'wrx', name: 'World Rally Blue', fill: '#1747b8', on: '#ffffff', light: '#1747b8', dark: '#7ea6ff' },
+  sunrise: { car: 'wrx', name: 'Sunrise Yellow', fill: '#efc50d', on: '#17170f', light: '#7a6200', dark: '#f6d02f' },
+  lightning: { car: 'wrx', name: 'Lightning Red', fill: '#c5141f', on: '#ffffff', light: '#b8101b', dark: '#ff6a5c' },
+  kyalami: { car: 'rs3', name: 'Kyalami Green', fill: '#4fae35', on: '#0d160a', light: '#2d731b', dark: '#83e066' },
+  catalunya: { car: 'rs3', name: 'Catalunya Red', fill: '#b9101c', on: '#ffffff', light: '#ad0e19', dark: '#ff6a5c' },
+  turbo: { car: 'rs3', name: 'Turbo Blue', fill: '#1a7fd6', on: '#ffffff', light: '#1266b0', dark: '#6cb7ff' },
+  formula: { car: 's2000', name: 'New Formula Red', fill: '#cd1220', on: '#ffffff', light: '#bb0f1b', dark: '#ff6a5c' },
+  spa: { car: 's2000', name: 'Spa Yellow', fill: '#f2cb12', on: '#17170f', light: '#7a6200', dark: '#f8d636' },
+  suzuka: { car: 's2000', name: 'Suzuka Blue', fill: '#1f5fc0', on: '#ffffff', light: '#1b53a8', dark: '#7db1ff' },
 }
 export const paintsFor = (car) => Object.entries(ACCENTS).filter(([, a]) => a.car === car)
 export const PAPER = { light: { bg: '#f3f3f0', ink: '#14161a' }, dark: { bg: '#0d0f12', ink: '#e9ebee' } }

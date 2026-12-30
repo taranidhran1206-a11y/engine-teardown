@@ -12,7 +12,7 @@ const mouse = (f) => (e) => e.pointerType === 'mouse' && f()
 function Ecu() {
   const m = useStore((s) => s.map), root = useRef(), e = car.ecu
   useEffect(() => { let t = 1; const d = root.current.querySelectorAll('dd'); return onFrame((dt) => { if ((t += dt) < 0.09) return; t = 0; const on = sim.phase === 'running'
-    const v = [!on ? 'Off' : sim.cut > 0 ? 'Limiter' : sim.fuel ? 'Fuel on' : 'Fuel cut', `${REDLINE}`, on ? `${sim.advance.toFixed(0)}° BTDC` : '–', on && sim.fuel ? `λ ${sim.lambda.toFixed(2)}` : '–', `${sim.pulse.toFixed(1)} ms`, `${Math.round(sim.rail)} bar`, `${Math.round(sim.cams)}°`, !e.dual ? 'Direct' : !sim.pulse ? '–' : sim.direct < 0.1 ? 'Port' : sim.direct > 0.9 ? 'Port + direct' : 'Blending']
+    const v = [!on ? 'Off' : sim.cut > 0 ? 'Limiter' : sim.fuel ? 'Fuel on' : 'Fuel cut', `${REDLINE}`, on ? `${sim.advance.toFixed(0)}° BTDC` : '–', on && sim.fuel ? `λ ${sim.lambda.toFixed(2)}` : '–', `${sim.pulse.toFixed(1)} ms`, `${sim.rail.toFixed(e.rail < 10 ? 1 : 0)} bar`, e.vtec ? (sim.high ? 'High cam' : 'Low cam') : e.seq ? `${Math.round(sim.cams)} %` : e.cam[1] ? `${Math.round(sim.cams)}°` : 'Fixed', e.port ? 'Port' : !e.dual ? 'Direct' : !sim.pulse ? '–' : sim.direct < 0.1 ? 'Port' : sim.direct > 0.9 ? 'Port + direct' : 'Blending']
     v.forEach((x, i) => { if (d[i].textContent !== x) d[i].textContent = x }) }) }, [e])
   return (
     <section className="sec ecu"><header><h2>C / Engine computer</h2><span>{e.unit}</span></header>

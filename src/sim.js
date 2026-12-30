@@ -6,7 +6,7 @@ export let car = CARS.m4, map = car.maps[0]
 export let FIRE = car.fire, IDLE = car.idle, REDLINE = map.limit, MAX_BOOST = map.boost
 export function loadCar(id, m = 0) {
   if (id !== car.id) Object.assign(sim, { rpm: 0, theta: 0, load: 0, throttle: 0, pedal: 0, hold: 0, brake: 0, boost: 0, turbo: 0, heat: 0, torque: 0, kw: 0,
-  fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1,  phase: 'off', cut: 0, blowoff: 0 })
+  fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1, high: false, second: 0,  phase: 'off', cut: 0, blowoff: 0 })
   car = CARS[id]; map = car.maps[m]; FIRE = car.fire; IDLE = car.idle; REDLINE = map.limit; MAX_BOOST = map.boost || 1
 }
 
@@ -27,8 +27,8 @@ export const sim = {
   pedal: 0, hold: 0, // inputs: pedal is momentary, hold stays put
   brake: 0, // dyno brake: holds this engine speed however much throttle is given
   boost: 0, turbo: 0, heat: 0, torque: 0, kw: 0,
-  fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1, // what the ECU is doing
-  phase: 'off', crankFor: 0, cut: 0, blowoff: 0, onPhase: null,
+  fuel: true, advance: 0, lambda: 1, pulse: 0, rail: 0, cams: 0, direct: 1, high: false, second: 0, // what the ECU is doing
+  phase: 'off', crankFor: 0, cut: 0, blowoff: 0, onPhase: null, replay: null,
 }
 
 const setPhase = (p) => { sim.phase = p; sim.onPhase?.(p) }
@@ -39,8 +39,19 @@ export function toggleEngine() {
 export const throttleFor = (rpm) => clamp((rpm - IDLE) / (REDLINE + 60 - IDLE))
 
 const PEAK = () => Math.max(...map.curve.map((p) => p[1]))
+/** While an original clip plays, its measured engine speed drives everything else. */
+function follow(s, dt, slow, paused) {
+  const r = s.replay(), up = (r - s.rpm) / Math.max(dt, 0.004), k = 1 - Math.exp(-dt * 9), pull = up > -900 && r > IDLE * 1.5 ? clamp(0.55 + up / 5000, 0.35, 1) : 0
+  s.rpm = r; s.cut = 0; s.throttle = lerp(s.throttle, pull, k); s.load = lerp(s.load, pull ? clamp(0.1 + pull) : 0.07, k); s.fuel = pull > 0 || r < IDLE + 650
+  const goal = car.turbo ? 0.05 + 0.95 * smooth(1100, 2900, r) * pull : 0; s.turbo += (goal - s.turbo) * (1 - Math.exp(-dt * 2.4)); s.second = car.sequential ? s.turbo * smooth(car.sequential - 500, car.sequential + 200, r) : s.turbo
+  s.boost = lerp(s.boost, car.turbo && pull ? MAX_BOOST * Math.pow(s.turbo, 1.25) : car.vacuum * (1 - pull), k); s.blowoff = 0
+  s.torque = torqueAt(Math.min(r, REDLINE)) * clamp(s.load) * (car.turbo ? lerp(0.55, 1, clamp(s.boost / MAX_BOOST)) : 1)
+  finish(s, dt, slow, paused, true, k)
+}
+
 export function step(dt, slow, paused) {
   const s = sim
+  if (s.replay) return follow(s, dt, slow, paused)
   const want = Math.max(s.pedal, s.hold)
   s.throttle = lerp(s.throttle, want, 1 - Math.exp(-dt * 14))
   const on = s.phase === 'running'
@@ -78,15 +89,21 @@ export function step(dt, slow, paused) {
   s.blowoff = Math.max(0, s.blowoff - dt * 2.2)
 
   s.torque = on && !map.free ? torqueAt(s.rpm) * clamp(s.load) * (car.turbo ? lerp(0.55, 1, clamp(s.boost / MAX_BOOST)) : 1) : 0
+  finish(s, dt, slow, paused, on, 1 - Math.exp(-dt * 10))
+}
+
+function finish(s, dt, slow, paused, on, k) {
   s.kw = (s.torque * s.rpm * Math.PI) / 30000
   s.heat += ((on ? clamp(0.12 + s.load * (s.rpm / 6200)) : 0) - s.heat) * (1 - Math.exp(-dt * (on ? 0.55 : 0.25)))
   // ECU view: timing, mixture and injection that go with this speed and load.
-  const e = car.ecu, x = s.rpm / REDLINE, k = 1 - Math.exp(-dt * 10)
+  const e = car.ecu, x = Math.min(1.1, s.rpm / REDLINE)
   s.advance = lerp(s.advance, on ? 9 + 27 * smooth(0.08, 0.6, x) - s.load * (car.turbo ? 17 - 7 * x : 9 - 4 * x) : 0, k)
   s.lambda = lerp(s.lambda, s.load > 0.75 ? lerp(1, e.rich, smooth(0.75, 1, s.load)) : 1, k)
   s.pulse = !on || !s.fuel ? 0 : 0.6 + s.load * (car.turbo ? 4.2 : 3.4)
   s.rail = lerp(s.rail, s.rpm > 100 ? e.rail * (0.28 + 0.72 * clamp(0.15 + s.load)) : 0, k)
-  s.cams = lerp(s.cams, on ? e.cam[1] * smooth(0.1, 0.45, x) * (1 - 0.45 * smooth(0.6, 1, x)) : 0, k * 0.5)
+  s.high = !!e.vtec && on && s.rpm > e.vtec - (s.high ? 250 : 0) && s.load > 0.35
+  s.second = car.sequential ? s.turbo * smooth(car.sequential - 500, car.sequential + 200, s.rpm) : s.turbo
+  if (e.vtec) s.cams = s.high ? 1 : 0; else if (e.seq) s.cams = s.second * 100; else s.cams = lerp(s.cams, on ? e.cam[1] * smooth(0.1, 0.45, x) * (1 - 0.45 * smooth(0.6, 1, x)) : 0, k * 0.5)
   s.direct = e.dual ? smooth(0.25, 0.6, s.load) : 1
   s.revs += (s.rpm / 60) * dt
   if (!paused) s.theta = (s.theta + (s.rpm * 6 * dt) / slow) % 720
@@ -104,7 +121,7 @@ const LIFT = { intake: 470, exhaust: 250 }
 /** Valve lift 0..1. */
 export const lift = (d, kind) => {
   let x = Math.abs(d - LIFT[kind]); x = Math.min(x, 720 - x)
-  return x < 122 ? 0.5 + 0.5 * Math.cos((x / 122) * Math.PI) : 0
+  return x < 122 ? (0.5 + 0.5 * Math.cos((x / 122) * Math.PI)) * (car.ecu.vtec && !sim.high ? 0.68 : 1) : 0
 }
 export const LOBE = LIFT
 

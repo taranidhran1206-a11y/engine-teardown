@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { V, at, merge, box, cyl, turn, bar, tube, curve, collar, rrect, prismX, prismY, volutePath, wrap, swell, impeller, spring } from './geo.js'
 import { sim, cycle, pinY, lift, flame, LOBE, REDLINE, MAX_BOOST, strokeOf } from '../sim.js'
 import { makeKit } from './kit.js'
+import { inlineAir, boxerAir } from './air.js'
 
 const DEG = Math.PI / 180
 const sin = (d) => Math.sin(d * DEG), cos = (d) => Math.cos(d * DEG)
@@ -34,17 +35,33 @@ const NOTES = {
   },
 }
 
+const PLAIN = {
+  block: 'The core of the engine. It holds the cylinders, the crankshaft and the oil and water channels.', crank: 'Turns the push of the pistons into rotation.',
+  valves: 'Let fresh air in.', pan: 'Holds the engine oil and the pickup for the pump.', throttle: 'A single throttle, opened by your right foot.', plenum: 'A calm reservoir of air that feeds every cylinder evenly.',
+}
+Object.assign(NOTES, {
+  r34: { ...PLAIN, block: 'Cast iron, and famously over-built. Tuners have run several times the factory power through the standard block.', crank: 'Six throws, 120 degrees apart. Paired pistons cancel each other out, so the engine is smooth at any speed.', throttle: 'Six throttles, one per cylinder, right at the head. Rare on a turbo engine, and the reason it answers so sharply.', plenum: 'Collects boost from both turbos and hands it to the six throttles.' },
+  supra: { ...PLAIN, block: 'A closed-deck cast-iron block, one of the strongest ever put in a road car.', crank: 'Forged, on seven main bearings. The reason this engine survives huge boost.' },
+  mustang: { ...PLAIN, block: 'An all-aluminium 90-degree V8.', crank: 'Cross-plane: seen from the end, the four throws form a cross. It is smooth and heavy, and it makes the exhaust pulses bunch up.', plenum: 'Sits in the V and feeds eight short runners.', throttle: 'Electronic throttles feeding the plenum.' },
+  wrx: { ...PLAIN, block: 'Two pairs of cylinders lying flat, facing each other, so the engine sits low in the car.', crank: 'Four throws. Opposite pistons punch outwards together, like a boxer touching gloves.', plenum: 'Sits on top of the boxer and reaches out to both sides.' },
+  rs3: { ...PLAIN, block: 'Aluminium, with five cylinders in a row.', crank: 'Five throws, 144 degrees apart. An odd number never quite balances, which is part of the sound.' },
+  s2000: { ...PLAIN, block: 'Aluminium, with fibre-reinforced bore walls to survive 9,000 rpm.', crank: 'Forged, with the outer and inner pairs of pistons moving in opposite directions.', valves: 'VTEC lifts these further above about 5,900 rpm. Watch the stroke change.', throttle: 'One throttle, right in front of the plenum.' },
+})
+
 /** A flat or V engine, laid out entirely from the car's own numbers. */
 export function buildVee(car) {
   const kit = makeKit(), { parts, tick, mat, part, add, many, place, bolts, bolt, line, dummy, spinX, camSpin, shafts } = kit
   const note = NOTES[car.id], flat = car.banks[0] === 90, turbo = car.turbo
+  const inline = car.banks.length === 1, dry = ['gt3', 'f488', 'huracan'].includes(car.id)
   const { n, pitch: P, bore: B, throw: T, rod: R } = car, D = R + T + 0.36, HW = Math.max(0.8, B + 0.36), Y0 = D + 0.04
-  const S = car.split ? P / 2 : P, throws = car.split ? n * 2 : n, dx = car.split ? P / 2 : 0.21
+  const S = car.split ? P / 2 : P, throws = car.split ? n * 2 : n, dx = inline ? 0 : car.split ? P / 2 : 0.21
   const xAt = (b, i) => ((n - 1) / 2 - i) * P + (b ? -dx / 2 : dx / 2)
   const L = ((n - 1) * P + dx) / 2 + B + 0.24 // half length of the block
   const E = car.chainEnd, XC = E * (L + 0.13), XA = L + (E > 0 ? 0.78 : 0.5) // timing chain and accessory belt planes
-  const cyls = Array.from({ length: n * 2 }, (_, c) => ({ c, b: c < n ? 0 : 1, i: c % n, x: xAt(c < n ? 0 : 1, c % n), f: car.fireAt[c] }))
-  const banks = car.banks.map((phi, b) => ({ b, phi, s: Math.sign(phi), list: cyls.filter((q) => q.b === b), label: `Bank ${b + 1}` }))
+  const members = car.members ?? car.banks.map((_, b) => Array.from({ length: n }, (_, i) => b * n + i + 1))
+  const cyls = members.flatMap((list, b) => list.map((no, i) => ({ c: no - 1, b, i, x: xAt(b, i), f: car.fireAt[no - 1] })))
+  const banks = car.banks.map((phi, b) => ({ b, phi, s: Math.sign(phi) || 1, list: cyls.filter((q) => q.b === b), label: inline ? '' : `Bank ${b + 1}` }))
+  const nm = (k, name) => (inline ? name[0].toUpperCase() + name.slice(1) : `${k.label} ${name}`), nums = (k) => (car.members ? k.list.map((q) => q.c + 1).join(' and ') : `${k.list[0].c + 1} to ${k.list[n - 1].c + 1}`)
   const W = (phi, x, y, z) => V(x, y * cos(phi) - z * sin(phi), y * sin(phi) + z * cos(phi)) // bank space to engine space
   const inBank = (p, k) => { const g = new THREE.Group(); g.rotation.x = k.phi * DEG; p.g.add(g); return g }
   const axis = (k, d, extra = [0, 0, 0]) => { const v = W(k.phi, 0, d, 0); return [v.x + extra[0], v.y + extra[1], v.z + extra[2]] }
@@ -56,23 +73,24 @@ export function buildVee(car) {
   {
     const p = tag(part('block', 'Cylinder block', 'block', [0, 0, 0], [0, 1], note.block, () => (sim.phase === 'running' ? 'Running' : 'Cold')), 7, 0)
     const hole = R - T - 0.27, arch = line(17, 180, 0).map((a) => [cos(a) * hole, sin(a) * hole])
-    const upper = flat ? [[-1.0, 0], ...arch, [1.0, 0], [1.0, 0.72], [0.72, 0.95], [-0.72, 0.95], [-1.0, 0.72]] : [[-1.08, 0], ...arch, [1.08, 0], [1.08, 0.36], [0.4, 1.12], [-0.4, 1.12], [-1.08, 0.36]]
+    const upper = inline ? [[-1.0, 0], ...arch, [1.0, 0], [1.0, 0.4], [0.66, 0.98], [-0.66, 0.98], [-1.0, 0.4]] : flat ? [[-1.0, 0], ...arch, [1.0, 0], [1.0, 0.72], [0.72, 0.95], [-0.72, 0.95], [-1.0, 0.72]] : [[-1.08, 0], ...arch, [1.08, 0], [1.08, 0.36], [0.4, 1.12], [-0.4, 1.12], [-1.08, 0.36]]
     const lower = [[-1.0, 0], ...arch.map(([z, y]) => [z, -y]), [1.0, 0], [0.98, -0.62], [0.78, -0.86], [-0.78, -0.86], [-0.98, -0.62]].reverse()
     add(p, merge(prismX(upper, -L, L)), 'cast')
     const bed = tag(part('bedplate', 'Bedplate', 'block', [0, -1.7, 0], [0.6, 0.9], 'The lower half of the crankcase. It ties all the main bearings together in one stiff frame.', () => `${Math.round(sim.load * 100)} % load`), 7)
     add(bed, merge(prismX(lower, -L, L), line(n + 2, -L + 0.2, L - 0.2).flatMap((x) => [box(0.07, 0.6, 0.1, x, -0.34, 1.02, 0.02), box(0.07, 0.6, 0.1, x, -0.34, -1.02, 0.02)]), box(L * 2, 0.08, 2.26, 0, -0.04, 0, 0.02)), 'castDark')
     bolts(bed, line(n * 2, -L + 0.15, L - 0.15).flatMap((x) => [[x, -0.09, 1.08, 0, -1, 0], [x, -0.09, -1.08, 0, -1, 0]]))
-    const lin = tag(part('liners', 'Cylinder bores', 'block', [0, 0, 0], [0, 1], `${n * 2} bores, ${(B * 200).toFixed(1)} mm across with a ${(T * 200).toFixed(1)} mm stroke.`, () => `${(B * 200).toFixed(1)} × ${(T * 200).toFixed(1)} mm`), 7)
+    const lin = tag(part('liners', 'Cylinder bores', 'block', [0, 0, 0], [0, 1], `${cyls.length} bores, ${(B * 200).toFixed(1)} mm across with a ${(T * 200).toFixed(1)} mm stroke.`, () => `${(B * 200).toFixed(1)} × ${(T * 200).toFixed(1)} mm`), 7)
     for (const k of banks) {
-      const g = inBank(p, k), bot = flat ? 0.8 : 0.86, w = (B + 0.15) * 2, xs = k.list.map((q) => q.x), mid = (xs[0] + xs[n - 1]) / 2, len = (n - 1) * P + w
+      const g = inBank(p, k), bot = flat ? 0.8 : inline ? 0.78 : 0.86, w = (B + 0.15) * 2, xs = k.list.map((q) => q.x), mid = (xs[0] + xs[n - 1]) / 2, len = (n - 1) * P + w
       const shift = (pts) => pts.map(([x, z]) => [x + mid, z]), holes = xs.map((x) => [x, 0, B + 0.03])
       add(p, merge(prismY(shift(rrect(len, w, 0.14)), bot, D - 0.05, { bevel: 0.02, holes }), line(n * 2 + 1, mid - len / 2 + 0.12, mid + len / 2 - 0.12).map((x) => [box(0.06, D - bot - 0.25, 0.1, x, (D + bot) / 2, k.s * (w / 2 + 0.02), 0.02), box(0.06, D - bot - 0.25, 0.1, x, (D + bot) / 2, -k.s * (w / 2 + 0.02), 0.02)]), box(len, 0.09, w + 0.16, mid, D - 0.14, 0, 0.02)), 'cast', g)
       add(p, merge(prismY(shift(rrect(len, w + 0.1, 0.14)), D - 0.05, D, { bevel: 0, holes })), 'machined', g)
       add(lin, merge(xs.map((x) => turn([[B, bot], [B, D - 0.002], [B + 0.032, D - 0.002], [B + 0.032, bot], [B, bot]], 'y', x))), 'steel', inBank(lin, k))
-      const gk = tag(part(`gasket${k.b + 1}`, `${k.label} head gasket`, 'head', axis(k, 1.2), [0.5, 0.8], 'Layered steel between block and head, sealing combustion, oil and coolant.'), 6)
+      const gk = tag(part(`gasket${k.b + 1}`, nm(k, 'head gasket'), 'head', axis(k, 1.2), [0.5, 0.8], 'Layered steel between block and head, sealing combustion, oil and coolant.'), 6)
       add(gk, merge(prismY(shift(rrect(len, w + 0.06, 0.12)), D, D + 0.04, { bevel: 0, holes: xs.map((x) => [x, 0, B + 0.015]) })), 'copper', inBank(gk, k))
     }
-    p.pieces = 1; lin.pieces = n * 2
+    p.pieces = 1; lin.pieces = cyls.length
+    if (dry) {
     const pan = tag(part('pan', 'Dry sump pan', 'block', [0, -2.6, 0], [0.5, 0.85], note.pan, oil), 7, 0)
     add(pan, merge(prismX([[1.0, -0.86], [0.9, -1.16], [-0.9, -1.16], [-1.0, -0.86]], -L, L, { bevel: 0.05 }), box(L * 2 + 0.06, 0.08, 2.2, 0, -0.88, 0, 0.02), line(n * 3, -L + 0.2, L - 0.2).map((x) => box(0.04, 0.09, 1.7, x, -1.18, 0, 0.015))), 'castDark')
     bolts(pan, line(8, -L + 0.15, L - 0.15).flatMap((x) => [[x, -0.93, 1.05, 0, -1, 0], [x, -0.93, -1.05, 0, -1, 0]]))
@@ -81,6 +99,11 @@ export function buildVee(car) {
     const tx = -L - 1.05, tz = flat ? -1.5 : -1.95, tk = tag(part('oiltank', 'Oil tank', 'block', [-1.6, 0.4, -1.2], [0.06, 0.36], 'Holds the engine oil outside the crankcase and lets the air bubble out before it goes round again.', temp(24, 88)), 0)
     add(tk, merge(turn([[0, -0.8], [0.36, -0.8], [0.44, -0.7], [0.44, 0.78], [0.34, 0.92], [0.13, 0.96], [0.13, 1.08], [0, 1.08]], 'y', tx, 0.6, tz), cyl(0.18, 0.1, 'y', tx, 1.7, tz)), 'plastic')
     add(tk, merge(tube([[tx + 0.1, -0.2, tz], [tx + 0.25, -0.75, tz + 0.05], [tx + 0.8, -1.02, tz * 0.8], [-0.75, -1.0, -1.28]], 0.075, 40, 12)), 'rubber'); add(tk, merge(turn([[0.43, -0.3], [0.46, -0.3], [0.46, -0.2], [0.43, -0.2], [0.43, -0.3]], 'y', tx, 0.6, tz), turn([[0.43, 0.4], [0.46, 0.4], [0.46, 0.5], [0.43, 0.5], [0.43, 0.4]], 'y', tx, 0.6, tz)), 'steel')
+    } else {
+      const pan = tag(part('pan', 'Oil pan', 'block', [0, -2.6, 0], [0.5, 0.85], note.pan, oil), 7, 0), deep = [[1.0, -0.86], [0.9, -1.2], [0.72, -1.72], [-0.72, -1.72], [-0.9, -1.2], [-1.0, -0.86]]
+      add(pan, merge(prismX([[1.0, -0.86], [0.9, -1.16], [-0.9, -1.16], [-1.0, -0.86]], -L, L * 0.2, { bevel: 0.05 }), prismX(deep, flat ? -L * 0.5 : L * 0.05, flat ? L * 0.6 : L - 0.1, { bevel: 0.08 }), box(L * 2 + 0.06, 0.08, 2.2, 0, -0.88, 0, 0.02), line(6, L * 0.2, L - 0.3).map((x) => box(0.04, 0.09, 1.3, flat ? x - L * 0.6 : x, -1.74, 0, 0.015))), 'castDark')
+      bolts(pan, line(8, -L + 0.15, L - 0.15).flatMap((x) => [[x, -0.93, 1.05, 0, -1, 0], [x, -0.93, -1.05, 0, -1, 0]]))
+    }
     const st = tag(part('starter', 'Starter motor', 'block', [-0.6, -0.4, 1.8], [0.4, 0.68], 'Throws a pinion into the flywheel ring gear and spins the engine until it fires.', () => (sim.phase === 'cranking' ? 'Cranking' : 'Disengaged')), 3)
     add(st, merge(turn([[0, -0.5], [0.24, -0.5], [0.26, -0.45], [0.26, 0.4], [0, 0.42]], 'x', -L + 0.42, -0.35, 1.3), cyl(0.12, 0.6, 'x', -L + 0.45, -0.68, 1.34)), 'dark'); add(st, merge(turn([[0, -0.3], [0.2, -0.3], [0.3, 0.05], [0.3, 0.16], [0, 0.16]], 'x', -L - 0.12, -0.35, 1.3)), 'cast')
     const mt = tag(part('mounts', 'Engine mounts', 'block', [0, -0.8, 0], [0.45, 0.72], 'Hydraulic mounts that are soft for vibration but hold firm when the engine twists.'), 3)
@@ -91,8 +114,8 @@ export function buildVee(car) {
   {
     const p = tag(part('crank', 'Crankshaft', 'crank', [0, 0, 0], [0.7, 1], note.crank, () => `${Math.round(sim.rpm)} rpm`), null, 0.9)
     const spin = new THREE.Group(); p.g.add(spin); spinX.push([spin, 1])
-    const pinLen = car.split ? 0.25 : 0.46, webT = car.split ? 0.075 : 0.13, main = S - pinLen - 2 * webT, webs = [], bright = [], cw = R - T - 0.32
-    const seats = car.split ? cyls.map((q) => ({ x: q.x, a: car.banks[q.b] + q.f })) : banks[0].list.map((q) => ({ x: q.x - dx / 2, a: car.banks[0] + q.f }))
+    const pinLen = car.split ? 0.25 : inline ? 0.32 : 0.46, webT = car.split ? 0.075 : 0.13, main = S - pinLen - 2 * webT, webs = [], bright = [], cw = R - T - 0.32
+    const seats = car.split || inline ? cyls.map((q) => ({ x: q.x, a: car.banks[q.b] + q.f })) : banks[0].list.map((q) => ({ x: q.x - dx / 2, a: car.banks[0] + q.f }))
     for (const { x, a } of seats) {
       bright.push(cyl(0.235, pinLen, 'x', x, cos(a) * T, sin(a) * T))
       const web = [...line(9, -90, 90).map((d) => [sin(d) * 0.29, T + cos(d) * 0.27]), [0.36, 0.02], ...line(11, 108, 252).map((d) => [sin(d) * cw, cos(d) * cw]), [-0.36, 0.02]]
@@ -102,10 +125,10 @@ export function buildVee(car) {
     bright.push(cyl(0.24, 0.5, 'x', L + 0.05), cyl(0.3, 0.5, 'x', -L - 0.05), cyl(0.18, XA - L, 'x', (XA + L) / 2 + 0.1))
     add(p, merge(webs), 'forged', spin); add(p, merge(bright), 'machined', spin); p.pieces = 1
 
-    const rods = tag(part('rods', 'Connecting rods', 'crank', [0, 0, 0], [0.7, 1], car.split ? 'Forged rods, each on its own crank throw.' : 'Forged rods. The two in a facing pair sit side by side on one crankpin.', () => `${((4 * T * sim.rpm) / 600).toFixed(1)} m/s piston`), null, 0.9)
-    const w = car.split ? 0.1 : 0.095
+    const rods = tag(part('rods', 'Connecting rods', 'crank', [0, 0, 0], [0.7, 1], car.split || inline ? 'Forged rods, each on its own crank throw.' : 'Forged rods. The two in a facing pair sit side by side on one crankpin.', () => `${((4 * T * sim.rpm) / 600).toFixed(1)} m/s piston`), null, 0.9)
+    const w = car.split ? 0.1 : inline ? 0.13 : 0.095
     const rodG = merge(prismX([[0.1, 0.24], [0.075, R - 0.14], [-0.075, R - 0.14], [-0.1, 0.24]], -0.03, 0.03, { bevel: 0.01 }), [1, -1].map((s) => prismX([[0.08, 0.22], [0.055, R - 0.13], [0.095, R - 0.13], [0.13, 0.22]].map(([z, y]) => [z * s, y]), -0.07, 0.07, { bevel: 0.01 })), turn([[0.24, -w], [0.33, -w], [0.33, w], [0.24, w], [0.24, -w]], 'x'), turn([[0.105, -0.1], [0.165, -0.1], [0.165, 0.1], [0.105, 0.1], [0.105, -0.1]], 'x', 0, R), box(w * 1.7, 0.4, 0.1, 0, -0.02, 0.3), box(w * 1.7, 0.4, 0.1, 0, -0.02, -0.3))
-    const pis = tag(part('pistons', 'Pistons', 'crank', [0, 0, 0], [0.7, 1], `Forged and short-skirted, with a ${car.cr}:1 compression ratio.`, () => `Cyl 1 ${strokeOf(cycle(0)).toLowerCase()}`), null, 0.9)
+    const pis = tag(part('pistons', 'Pistons', 'crank', [0, 0, 0], [0.7, 1], `Light alloy, with a ${car.cr}:1 compression ratio.`, () => `Cyl 1 ${strokeOf(cycle(0)).toLowerCase()}`), null, 0.9)
     const r = B - 0.008, k0 = r - 0.027
     const pg = merge(turn([[0, 0.3], [r - 0.14, 0.3], [r - 0.08, 0.33], [r - 0.007, 0.33], [r, 0.31], [r, 0.27], [k0, 0.268], [k0, 0.235], [r, 0.233], [r, 0.19], [k0, 0.188], [k0, 0.155], [r, 0.153], [r, 0.11], [k0, 0.108], [k0, 0.06], [r, 0.058], [r, 0], [r - 0.05, 0], [r - 0.06, 0.18], [0, 0.2]], 'y'), [1, -1].map((s) => prismX([[r - 0.07, 0.02], [r - 0.05, -0.26], [r - 0.004, -0.26], [r - 0.004, 0.02]].map(([z, y]) => [z * s, y]), -0.18, 0.18, { bevel: 0.01 })), box(0.12, 0.24, 0.3, 0.2, 0, 0), box(0.12, 0.24, 0.3, -0.2, 0, 0))
     const rings = merge([0.25, 0.17, 0.085].map((y) => turn([[k0 - 0.01, -0.014], [r + 0.005, -0.014], [r + 0.005, 0.014], [k0 - 0.01, 0.014], [k0 - 0.01, -0.014]], 'y', 0, y)), cyl(0.1, B * 1.5, 'x'))
@@ -115,7 +138,7 @@ export function buildVee(car) {
       const m = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: '#ff7a1c', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); m.position.x = q.x; m.raycast = () => {}; qg[q.b].add(m)
       return { q, rod, g, m }
     })
-    pis.pieces = n * 10
+    pis.pieces = cyls.length * 5
     tick.push(() => {
       for (const { q, rod, g, m } of run) {
         const d = cycle(q.c), a = d * DEG, py = pinY(d), qy = T * Math.cos(a), qz = -T * Math.sin(a), top = D + 0.12, room = Math.max(0.09, top - (py + 0.33)), f = flame(d)
@@ -138,12 +161,12 @@ export function buildVee(car) {
   // ── Heads, valves, camshafts, covers: one set per bank
   const CY = Y0 + 1.02, CZ = 0.47, lean = 17 * DEG
   for (const k of banks) {
-    const N = k.b + 1, xs = k.list.map((q) => q.x), mid = (xs[0] + xs[n - 1]) / 2, h = ((n - 1) * P) / 2 + B + 0.2, a = mid - h, z = mid + h, nums = `${k.list[0].c + 1} to ${k.list[n - 1].c + 1}`
-    const hd = tag(part(`head${N}`, `${k.label} cylinder head`, 'head', axis(k, 1.7), [0.46, 0.78], `Covers cylinders ${nums}. Four valves per cylinder and a central spark plug.`, temp(24, 84)), 6, k.b ? null : 0), g = inBank(hd, k)
+    const N = k.b + 1, xs = k.list.map((q) => q.x), mid = (xs[0] + xs[n - 1]) / 2, h = ((n - 1) * P) / 2 + B + 0.2, a = mid - h, z = mid + h, who = nums(k)
+    const hd = tag(part(`head${N}`, nm(k, 'cylinder head'), 'head', axis(k, 1.7), [0.46, 0.78], `Covers cylinders ${who}. Four valves per cylinder and a central spark plug.`, temp(24, 84)), 6, k.b ? null : 0), g = inBank(hd, k)
     const U = [[HW, Y0], [HW, Y0 + 1.02], [HW - 0.1, Y0 + 1.02], [HW - 0.12, Y0 + 0.68], [-HW + 0.12, Y0 + 0.68], [-HW + 0.1, Y0 + 1.02], [-HW, Y0 + 1.02], [-HW, Y0]]
     add(hd, merge(prismX(U, a, z, { bevel: 0.02 }), [a + 0.04, z - 0.04].map((x) => box(0.08, 0.98, HW * 2 - 0.06, x, Y0 + 0.5, 0)), xs.map((x) => [turn([[0.14, 0], [0.18, 0], [0.18, 0.72], [0.14, 0.72], [0.14, 0]], 'y', x, Y0 + 0.66), prismX(rrect(0.16, 0.46, 0.06, k.s * (HW + 0.03), Y0 + 0.42), x - 0.34, x + 0.34), prismX(rrect(0.16, 0.46, 0.06, -k.s * (HW + 0.03), Y0 + 0.46), x - 0.34, x + 0.34)]), [1, -1].map((s) => box(z - a - 0.06, 0.06, 0.07, mid, Y0 + 0.82, s * (HW + 0.01)))), 'cast', g)
     add(hd, merge(xs.flatMap((x) => [0.15, -0.15].flatMap((o) => [cyl(0.115, 0.05, 'z', x + o, Y0 + 0.42, k.s * (HW + 0.1)), cyl(0.115, 0.05, 'z', x + o, Y0 + 0.46, -k.s * (HW + 0.1))]))), 'gloss', g); add(hd, merge(xs.map((x) => turn([[0, 0.07], [B * 0.6, 0.05], [B - 0.02, -0.004], [B - 0.02, 0.09], [0, 0.09]], 'y', x, Y0))), 'dark', g); hd.pieces = 1
-    const hb = tag(part(`headbolts${N}`, `${k.label} head bolts`, 'head', axis(k, 2.4), [0.42, 0.72], 'Long bolts that stretch like springs to keep the head clamped down.'), 6)
+    const hb = tag(part(`headbolts${N}`, nm(k, 'head bolts'), 'head', axis(k, 2.4), [0.42, 0.72], 'Long bolts that stretch like springs to keep the head clamped down.'), 6)
     many(hb, merge(cyl(0.05, 1.4, 'y', 0, -0.7), cyl(0.09, 0.11, 'y', 0, 0.04, 0, 0.09, 6)), 'dark', Array.from({ length: n + 1 }, (_, i) => xs[0] + P / 2 - i * P).flatMap((x) => [0.62, -0.62].map((q) => ({ p: [Math.min(z - 0.14, Math.max(a + 0.14, x)), Y0 + 0.72, q] }))), inBank(hb, k))
 
     for (const kind of ['intake', 'exhaust']) {
@@ -156,46 +179,53 @@ export function buildVee(car) {
         list.forEach(({ q, f }, i) => { const l = lift(cycle(q.c), kind) * 0.12; place(vm, i, { p: v.copy(f).addScaledVector(ax, -l).toArray(), d }); place(sp, i, { p: v.copy(f).addScaledVector(ax, 0.5).toArray(), d, sy: 0.38 - l }); place(rt, i, { p: v.copy(f).addScaledVector(ax, 0.87 - l).toArray(), d }) })
         vm.instanceMatrix.needsUpdate = sp.instanceMatrix.needsUpdate = rt.instanceMatrix.needsUpdate = true
       })
-      const cp = tag(part(`${kind}cam${N}`, `${k.label} ${kind} camshaft`, 'head', axis(k, 2.6, [0, 0, 0]), [0.38, 0.7], `Opens the ${kind} valves for cylinders ${nums}. Turns at half crank speed.`, () => `${Math.round(sim.rpm / 2)} rpm`), 5, k.b ? null : 0.6)
+      const cp = tag(part(`${kind}cam${N}`, nm(k, `${kind} camshaft`), 'head', axis(k, 2.6, [0, 0, 0]), [0.38, 0.7], `Opens the ${kind} valves for cylinders ${who}. Turns at half crank speed.`, () => `${Math.round(sim.rpm / 2)} rpm`), 5, k.b ? null : 0.6)
       const cs = new THREE.Group(); cs.position.set(0, CY, CZ * s); inBank(cp, k).add(cs); camSpin.push(cs)
       const down = Math.atan2(-ax.z, -ax.y), egg = [...line(15, 100, 260).map((q) => [sin(q) * 0.135, cos(q) * 0.135]), ...line(9, -62, 62).map((q) => [sin(q) * 0.055, 0.185 + cos(q) * 0.055])]
       add(cp, merge(k.list.flatMap((q) => [o, -o].map((e) => prismX(egg, -0.055, 0.055, { bevel: 0.008 }).rotateX(down + ((q.f + LOBE[kind]) / 2) * DEG).translate(q.x + e, 0, 0)))), 'machined', cs)
       add(cp, merge(bar(V(E > 0 ? a + 0.1 : XC - 0.06, 0, 0), V(E > 0 ? XC + 0.06 : z - 0.1, 0, 0), 0.08, 22), xs.map((x) => cyl(0.11, 0.12, 'x', x))), 'steel', cs); cp.pieces = n * 2 + 1
     }
-    const cc = tag(part(`camcaps${N}`, `${k.label} cam caps`, 'head', axis(k, 3.0), [0.36, 0.68], 'Hold both camshafts down against the valve springs.'), 5)
+    const cc = tag(part(`camcaps${N}`, nm(k, 'cam caps'), 'head', axis(k, 3.0), [0.36, 0.68], 'Hold both camshafts down against the valve springs.'), 5)
     many(cc, merge(prismX([[0.19, 0], [0.19, 0.06], [0.12, 0.17], [-0.12, 0.17], [-0.19, 0.06], [-0.19, 0], [-0.115, 0], ...line(9, 180, 0).map((q) => [cos(q) * 0.115, sin(q) * 0.115])], -0.05, 0.05, { bevel: 0.01 })), 'cast', xs.flatMap((x) => [CZ, -CZ].map((q) => ({ p: [x, CY, q] }))), inBank(cc, k))
-    const cv = tag(part(`cover${N}`, `${k.label} cam cover`, 'head', axis(k, 3.2), [0.3, 0.6], 'Keeps the oil in and the dirt out, and carries the ignition coils.'), 4, 0, true), cg = inBank(cv, k), y1 = Y0 + 1.04, w = HW + 0.03
+    const cv = tag(part(`cover${N}`, nm(k, 'cam cover'), 'head', axis(k, 3.2), [0.3, 0.6], 'Keeps the oil in and the dirt out, and carries the ignition coils.'), 4, 0, true), cg = inBank(cv, k), y1 = Y0 + 1.04, w = HW + 0.03
     add(cv, merge(prismX([[w, y1], [w, y1 + 0.14], [w - 0.12, y1 + 0.34], [w - 0.3, y1 + 0.42], [0.24, y1 + 0.42], [0.18, y1 + 0.34], [-0.18, y1 + 0.34], [-0.24, y1 + 0.42], [-w + 0.3, y1 + 0.42], [-w + 0.12, y1 + 0.34], [-w, y1 + 0.14], [-w, y1]], a, z, { bevel: 0.045 }), box(z - a + 0.04, 0.07, w * 2 + 0.1, mid, y1 + 0.03, 0, 0.02), line(n * 2 + 1, a + 0.25, z - 0.25).map((x) => [box(0.05, 0.05, 0.3, x, y1 + 0.43, 0.52, 0.015), box(0.05, 0.05, 0.3, x, y1 + 0.43, -0.52, 0.015)])), 'cover', cg)
     bolts(cv, line(n + 2, a + 0.12, z - 0.12).flatMap((x) => [[x, y1 + 0.07, w + 0.02], [x, y1 + 0.07, -w - 0.02]]), 'steel', 1, cg)
     // Ignition and fuel sit on and beside each head.
-    const co = tag(part(`coils${N}`, `${k.label} ignition coils`, 'fuel', axis(k, 3.6), [0.18, 0.48], 'One coil per cylinder, straight on top of its spark plug.', () => (sim.phase === 'running' && sim.fuel ? `${Math.round((sim.rpm / 2) * n)} sparks/min` : 'No spark')), 3, k.b ? null : 0.12), og = inBank(co, k)
+    const co = tag(part(`coils${N}`, nm(k, 'ignition coils'), 'fuel', axis(k, 3.6), [0.18, 0.48], 'One coil per cylinder, straight on top of its spark plug.', () => (sim.phase === 'running' && sim.fuel ? `${Math.round((sim.rpm / 2) * n)} sparks/min` : 'No spark')), 3, k.b ? null : 0.12), og = inBank(co, k)
     many(co, merge(box(0.3, 0.18, 0.32, 0, 0.1, 0, 0.05), box(0.17, 0.12, 0.17, 0, 0.12, 0.23, 0.03)), 'gloss', xs.map((x) => ({ p: [x, y1 + 0.34, 0] })), og); many(co, merge(cyl(0.1, 0.8, 'y', 0, -0.38)), 'rubber', xs.map((x) => ({ p: [x, y1 + 0.34, 0] })), og); co.pieces = n
-    const pl = tag(part(`plugs${N}`, `${k.label} spark plugs`, 'fuel', axis(k, 2.2), [0.4, 0.7], 'Fire a few degrees before the piston reaches the top. The engine computer picks the moment.', () => (sim.phase === 'running' && sim.fuel ? `${Math.round(sim.advance)}° before top` : 'Waiting')), 5)
+    const pl = tag(part(`plugs${N}`, nm(k, 'spark plugs'), 'fuel', axis(k, 2.2), [0.4, 0.7], 'Fire a few degrees before the piston reaches the top. The engine computer picks the moment.', () => (sim.phase === 'running' && sim.fuel ? `${Math.round(sim.advance)}° before top` : 'Waiting')), 5)
     many(pl, merge(turn([[0, 0.6], [0.035, 0.6], [0.035, 0.5], [0.055, 0.48], [0.055, 0.24], [0, 0.24]], 'y')), 'ceramic', xs.map((x) => ({ p: [x, D + 0.07, 0] })), inBank(pl, k)); many(pl, merge(cyl(0.095, 0.12, 'y', 0, 0.22, 0, 0.095, 6), cyl(0.055, 0.2, 'y', 0, 0.08), cyl(0.012, 0.06, 'y', 0, -0.03)), 'steel', xs.map((x) => ({ p: [x, D + 0.07, 0] })), pl.g.children[0]); pl.pieces = n
-    const inz = -k.s * (HW + 0.16), rl = tag(part(`rail${N}`, `${k.label} fuel rail and injectors`, 'fuel', axis(k, 1.2, [0, 1.4, 0]), [0.2, 0.52], car.ecu.dual ? 'High-pressure rail and direct injectors for this bank. At light load the port injectors do most of the work instead.' : 'High-pressure rail with one direct injector per cylinder.', () => (sim.pulse ? `${sim.pulse.toFixed(1)} ms pulse` : 'Closed')), 3), rg = inBank(rl, k)
+    if (car.ecu.port) continue
+    const inz = -k.s * (HW + 0.16), rl = tag(part(`rail${N}`, nm(k, 'fuel rail and injectors'), 'fuel', axis(k, 1.2, [0, 1.4, 0]), [0.2, 0.52], car.ecu.dual ? 'High-pressure rail and direct injectors for this bank. At light load the port injectors do most of the work instead.' : 'High-pressure rail with one direct injector per cylinder.', () => (sim.pulse ? `${sim.pulse.toFixed(1)} ms pulse` : 'Closed')), 3), rg = inBank(rl, k)
     add(rl, merge(cyl(0.075, z - a - 0.1, 'x', mid, Y0 + 0.1, inz - k.s * 0.14), xs.map((x) => cyl(0.1, 0.12, 'x', x, Y0 + 0.1, inz - k.s * 0.14)), xs.map((x) => bar(V(x, Y0 + 0.12, inz - k.s * 0.12), V(x, Y0 + 0.06, inz + k.s * 0.34), 0.05, 12))), 'steel', rg); rl.pieces = n + 1
-    const hp = tag(part(`pump${N}`, `${k.label} high-pressure pump`, 'fuel', axis(k, 3.4, [-0.8, 0, 0]), [0.2, 0.5], 'Driven by a cam lobe. It lifts fuel to injection pressure.', () => `${Math.round(sim.rail)} bar`), 3), px = E > 0 ? a + 0.3 : z - 0.3
+    const hp = tag(part(`pump${N}`, nm(k, 'high-pressure pump'), 'fuel', axis(k, 3.4, [-0.8, 0, 0]), [0.2, 0.5], 'Driven by a cam lobe. It lifts fuel to injection pressure.', () => `${Math.round(sim.rail)} bar`), 3), px = E > 0 ? a + 0.3 : z - 0.3
     add(hp, merge(turn([[0, 0], [0.2, 0], [0.2, 0.06], [0.16, 0.1], [0.16, 0.3], [0.12, 0.35], [0, 0.35]], 'y', px, y1 + 0.42, -k.s * 0.5), cyl(0.045, 0.26, 'x', px + 0.2, y1 + 0.62, -k.s * 0.5)), 'machined', inBank(hp, k)); hp.pieces = 1
   }
 
   // ── Timing drive: one chain per bank
   const RS = 0.25
   {
-    const ch = tag(part('chain', 'Timing chains', 'head', [E * 1.6, 0, 0], [0.42, 0.74], `One chain for each bank ties the camshafts to the crank at exactly half speed.${E < 0 ? ' They run at the gearbox end.' : ''}`, () => `${((sim.rpm / 60) * Math.PI * RS * 0.2).toFixed(1)} m/s`), 5, 0.6)
-    const vv = tag(part('phasers', 'Cam phasers', 'head', [E * 2.2, 0, 0], [0.36, 0.68], `${car.ecu.cam[0]}: the engine computer swings each camshaft against its sprocket to suit speed and load.`, () => `${Math.round(sim.cams)}° shift`), 5), cs = tag(part('cranksprocket', 'Crank sprockets', 'head', [E * 1.0, 0, 0], [0.6, 0.92], 'Half the size of the cam sprockets: two crank turns for every cam turn.', () => `${Math.round(sim.rpm)} rpm`), 7)
+    const ch = tag(part('chain', car.belt ? 'Timing belt' : inline ? 'Timing chain' : 'Timing chains', 'head', [E * 1.6, 0, 0], [0.42, 0.74], car.belt ? 'A toothed rubber belt drives the camshafts at exactly half crank speed.' : `${inline ? 'The chain' : 'One chain for each bank'} ties the camshafts to the crank at exactly half speed.${E < 0 ? ' They run at the gearbox end.' : ''}`, () => `${((sim.rpm / 60) * Math.PI * RS * 0.2).toFixed(1)} m/s`), 5, 0.6)
+    const vv = tag(part('phasers', car.ecu.cam[0] === 'Cam timing' || car.ecu.vtec || car.ecu.seq ? 'Cam sprockets' : 'Cam phasers', 'head', [E * 2.2, 0, 0], [0.36, 0.68], car.ecu.cam[0] === 'Cam timing' || car.ecu.vtec || car.ecu.seq ? 'Fixed to the camshafts, and twice the size of the crank sprocket.' : `${car.ecu.cam[0]}: the engine computer swings each camshaft against its sprocket to suit speed and load.`, () => (car.ecu.cam[0] === 'Cam timing' || car.ecu.vtec || car.ecu.seq ? `${Math.round(sim.rpm / 2)} rpm` : `${Math.round(sim.cams)}° shift`)), 5), cs = tag(part('cranksprocket', 'Crank sprockets', 'head', [E * 1.0, 0, 0], [0.6, 0.92], 'Half the size of the cam sprockets: two crank turns for every cam turn.', () => `${Math.round(sim.rpm)} rpm`), 7)
     const teeth = (r, N) => prismX(Array.from({ length: N * 4 }, (_, i) => { const q = -(i / (N * 4)) * 360, rr = i % 4 < 2 ? r + 0.025 : r - 0.03; return [sin(q) * rr, cos(q) * rr] }), -0.03, 0.03, { bevel: 0 })
     const cg = new THREE.Group(); cs.g.add(cg); spinX.push([cg, 1])
     for (const k of banks) {
       const x = XC + E * (k.b ? 0.16 : 0), path = wrap([[0, 0, RS + 0.01], [CZ, CY, 0.44], [-CZ, CY, 0.44]]), m = 2 * Math.round(path.length / 0.21), pt = path.length / m, g = inBank(ch, k), v = V(0, 0, 0)
+      if (car.belt) {
+        add(ch, merge(prismX(swell(path.pts, 0.045), x - 0.09, x + 0.09, { bevel: 0, holes: [path.pts] })), 'belt', g)
+        const teethM = many(ch, merge(box(0.17, 0.035, 0.05, 0, 0, 0, 0.01)), 'rubber', Array.from({ length: m }, () => ({ p: [0, 0, 0] })), g)
+        tick.push(() => { const off = -(sim.theta * DEG) * RS; for (let i = 0; i < m; i++) { const [cz, cy, an] = path.pointAt(i * pt + off); dummy.position.set(x, cy + Math.cos(an) * -0.055, cz + Math.sin(an) * 0.055); dummy.rotation.set(-an, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); teethM.setMatrixAt(i, dummy.matrix) } teethM.instanceMatrix.needsUpdate = true })
+      } else {
       const link = (w, h) => merge(box(0.016, h, pt * 1.35, w, 0, 0, 0.007), box(0.016, h, pt * 1.35, -w, 0, 0, 0.007), cyl(0.024, w * 2 + 0.02, 'x', 0, 0, pt / 2, 0.024, 7)), mk = (geo, c) => many(ch, geo, c, Array.from({ length: m / 2 }, () => ({ p: [0, 0, 0] })), g), A = mk(link(0.05, 0.075), 'steel'), C = mk(link(0.033, 0.07), 'dark')
       tick.push(() => { const off = -(sim.theta * DEG) * RS; for (let i = 0; i < m; i++) { const [cz, cy, an] = path.pointAt(i * pt + off); dummy.position.set(x, cy, cz); dummy.rotation.set(-an, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); (i % 2 ? A : C).setMatrixAt(i >> 1, dummy.matrix) } A.instanceMatrix.needsUpdate = C.instanceMatrix.needsUpdate = true })
       add(ch, merge([1, -1].map((s) => tube([[x, 0.42, s * 0.3], [x, D * 0.6, s * 0.58], [x, CY - 0.4, s * (CZ + 0.38)]], 0.045, 22, 9))), 'plastic', g)
+      }
       for (const s of [1, -1]) { const q = new THREE.Group(); q.position.set(0, CY, CZ * s); (vv.g.children[k.b] || inBank(vv, k)).add(q); camSpin.push(q); add(vv, merge(teeth(0.43, 32).translate(x, 0, 0)), 'dark', q); add(vv, merge(turn([[0, 0.03], [0.32, 0.03], [0.34, 0.06], [0.34, 0.13], [0.14, 0.15], [0.12, 0.2], [0, 0.2]], 'x').scale(E, 1, 1).translate(x, 0, 0)), s === k.s ? 'machined' : 'gold', q) }
       add(cs, merge(teeth(RS, 18).translate(x, 0, 0)), 'gold', cg)
     }
-    ch.pieces = 2; vv.pieces = 4
+    ch.pieces = banks.length; vv.pieces = banks.length * 2
     // A slim case for each chain, so the V stays open and the accessories stay in view.
-    const tc = tag(part('timingcover', 'Timing covers', 'head', [E * 2.4, 0.4, 0], [0.26, 0.58], 'Oil-tight cases over the chains, one for each bank.'), 4, 0, true)
+    const tc = tag(part('timingcover', inline ? 'Timing cover' : 'Timing covers', 'head', [E * 2.4, 0.4, 0], [0.26, 0.58], car.belt ? 'Covers that keep dirt off the timing belt.' : 'Oil-tight cases over the timing drive.'), 4, 0, true)
     const rim = [[0, 0, 0.5], [CZ, CY, 0.53], [-CZ, CY, 0.53]], shell = wrap(rim, 130).pts
     for (const k of banks) {
       const x = XC + E * (k.b ? 0.16 : 0), x0 = x - E * 0.14, x1 = x + E * 0.17, lo = Math.min(x0, x1), hi = Math.max(x0, x1), face = E > 0 ? hi : lo, g = inBank(tc, k)
@@ -207,7 +237,7 @@ export function buildVee(car) {
 
   // ── Accessories and belt
   {
-    const X1 = XA, w = flat ? { alt: [-1.05, 1.32], ac: [1.05, 1.32], wp: [0.95, -0.55] } : { alt: [-1.28, 0.05], ac: [1.28, 0.05], wp: [0, 1.35] }
+    const X1 = XA, w = inline ? { alt: [-1.3, 1.25], ac: [-1.25, -0.3], wp: [0.35, 1.2] } : flat ? { alt: [-1.05, 1.32], ac: [1.05, 1.32], wp: [0.95, -0.55] } : { alt: [-1.28, 0.05], ac: [1.28, 0.05], wp: [0, 1.35] }
     const pulley = (p, [z, y], r, ratio, m = 'dark') => { const g = new THREE.Group(); g.position.set(X1, y, z); p.g.add(g); spinX.push([g, ratio]); add(p, merge(turn([[0, 0.06], [0.08, 0.06], [0.1, 0.02], [r - 0.07, 0], [r - 0.05, 0.09], [r, 0.09], ...line(7, 0.07, -0.07).map((x, i) => [i % 2 ? r : r - 0.03, x]), [r, -0.09], [0, -0.09]], 'x')), m, g); many(p, merge(cyl(0.05, 0.02, 'y')), 'gloss', Array.from({ length: 5 }, (_, i) => ({ p: [0.02, cos(i * 72) * r * 0.55, sin(i * 72) * r * 0.55], d: [1, 0, 0], s: r * 2.2 })), g) }
     const al = tag(part('alternator', 'Alternator', 'block', [1.2, 0.5, -1.4], [0.32, 0.6], 'Makes electricity for the injectors, coils and the engine computer itself.', () => `${(sim.phase === 'running' ? 14.1 : sim.phase === 'cranking' ? 10.4 : 12.6).toFixed(1)} V`), 3)
     add(al, merge(turn([[0, -0.75], [0.3, -0.75], [0.35, -0.68], [0.36, -0.1], [0.3, 0], [0.1, 0.04], [0, 0.04]], 'x', X1 - 0.14, w.alt[1], w.alt[0]), Array.from({ length: 14 }, (_, i) => box(0.42, 0.045, 0.03, X1 - 0.5, w.alt[1] + cos(i * 25.7) * 0.36, w.alt[0] + sin(i * 25.7) * 0.36, 0.01))), 'cast'); pulley(al, w.alt, 0.22, 2.6); al.pieces = 2
@@ -215,18 +245,22 @@ export function buildVee(car) {
     const wp = tag(part('waterpump', 'Water pump', 'block', [1.6, 0, 0], [0.32, 0.6], 'Pushes coolant through both banks.', () => `${Math.round(sim.rpm * 0.05)} l/min`), 3); add(wp, merge(turn([[0, -0.24], [0.3, -0.24], [0.33, -0.08], [0.16, 0], [0, 0.02]], 'x', X1 - 0.08, w.wp[1], w.wp[0])), 'cast'); pulley(wp, w.wp, 0.28, 2.04, 'steel'); wp.pieces = 2
     const bp = tag(part('belt', 'Accessory belt', 'block', [2.2, 0.2, 0], [0.3, 0.58], 'One ribbed belt turns the alternator, water pump and air-conditioning compressor.', () => `${((sim.rpm / 60) * Math.PI * 0.114).toFixed(1)} m/s`), 3), path = wrap([[0, 0, 0.575], [...w.alt, 0.225], [...w.ac, 0.305], [...w.wp, 0.285]], 260).pts
     add(bp, merge(prismX(swell(path, 0.035), X1 - 0.08, X1 + 0.08, { bevel: 0, holes: [path] })), 'belt')
-    const of = tag(part('oilfilter', 'Oil filter and cooler', 'block', [0.4, -0.6, 1.8], [0.4, 0.68], 'Cleans the oil, then passes it through an oil-to-water cooler.', temp(24, 94)), 3), fy = flat ? -1.0 : -0.5
-    add(of, merge(box(0.7, 0.28, 0.3, L * 0.45, fy, 1.22, 0.05), line(6, 0, 0.3).map((d) => box(0.76, 0.024, 0.36, L * 0.45, fy + 0.18 + d * 0.8, 1.26, 0.01))), 'cast'); add(of, merge(turn([[0, 0.55], [0.13, 0.55], [0.2, 0.48], [0.22, 0], [0, 0]], 'y').rotateX(Math.PI).translate(L * 0.45, fy - 0.12, 1.28)), 'plastic')
+    const FS = inline ? -1 : 1, of = tag(part('oilfilter', 'Oil filter and cooler', 'block', [0.4, -0.6, (inline ? -1 : 1) * 1.8], [0.4, 0.68], 'Cleans the oil, then passes it through an oil-to-water cooler.', temp(24, 94)), 3), fy = flat ? -1.0 : inline ? 0.35 : -0.5
+    add(of, merge(box(0.7, 0.28, 0.3, L * 0.45, fy, FS * 1.22, 0.05), line(6, 0, 0.3).map((d) => box(0.76, 0.024, 0.36, L * 0.45, fy + 0.18 + d * 0.8, FS * 1.26, 0.01))), 'cast'); add(of, merge(turn([[0, 0.55], [0.13, 0.55], [0.2, 0.48], [0.22, 0], [0, 0]], 'y').rotateX(Math.PI).translate(L * 0.45, fy - 0.12, FS * 1.28)), 'plastic')
   }
 
   // ── Exhaust, and turbos where the car has them
   const lanes = []
   const lane = (c, m, r, kind) => lanes.push({ c, n: m, r, kind })
+  const air = { ...kit, car, tag, L, HW, Y0, D, lane, cyls, banks, note, XA, W, inBank }
+  if (inline) inlineAir(air)
+  else if (flat && turbo) boxerAir(air)
+  else {
   for (const k of banks) {
-    const N = k.b + 1, s = k.s, nums = `${k.list[0].c + 1} to ${k.list[n - 1].c + 1}`, port = (x) => W(k.phi, x, Y0 + 0.42, s * (HW + 0.1)), out = W(k.phi, 0, Y0 + 0.42, s * (HW + 0.45))
+    const N = k.b + 1, s = k.s, who = nums(k), port = (x) => W(k.phi, x, Y0 + 0.42, s * (HW + 0.1)), out = W(k.phi, 0, Y0 + 0.42, s * (HW + 0.45))
     const flange = (p, g) => add(p, merge(k.list.map((q) => prismX(rrect(0.07, 0.48, 0.03, s * (HW + 0.13), Y0 + 0.42), q.x - 0.33, q.x + 0.33, { bevel: 0.012 }))), 'manifold', g)
     if (!turbo) {
-      const hdr = tag(part(`downpipe${N}`, `${k.label} headers`, 'exhaust', [-0.4, -1.6, s * 2.2], [0.12, 0.46], `${n} equal-length pipes for cylinders ${nums}. Matched lengths let each pulse help pull out the next.`, temp(25, 780)), 2, k.b ? null : 0)
+      const hdr = tag(part(`downpipe${N}`, nm(k, 'headers'), 'exhaust', [-0.4, -1.6, s * 2.2], [0.12, 0.46], `${n} equal-length pipes for cylinders ${who}. Matched lengths let each pulse help pull out the next.`, temp(25, 780)), 2, k.b ? null : 0)
       const cy = flat ? -1.62 : -0.35, cz = s * (flat ? 2.35 : 2.55), cx = -L * 0.55, coll = V(cx, cy, cz), g = []
       k.list.forEach((q, i) => {
         const a = port(q.x), spread = (i - (n - 1) / 2) * 0.2, c = flat
@@ -235,12 +269,12 @@ export function buildVee(car) {
         g.push(tube(c, 0.145, 54, 16)); lane(c, 15, 0.08, 'burnt')
       })
       add(hdr, merge(g), 'manifold'); flange(hdr, inBank(hdr, k))
-      const ct = tag(part(`cat${N}`, `${k.label} catalyst and tailpipe`, 'exhaust', [-2.6, -0.8, s * 1.2], [0.06, 0.36], 'The headers merge here and run through the catalytic converter to the tailpipe.', temp(25, 640)), 2, k.b ? 0 : null), pc = curve([coll.toArray(), [cx - 0.6, cy - 0.02, cz], [cx - 1.5, cy, cz], [-L - 0.75, cy + 0.02, cz - s * 0.15], [-L - 1.6, flat ? -1.3 : 0.1, s * 1.55], [-L - 2.2, flat ? -1.2 : 0.35, s * 1.1]])
+      const ct = tag(part(`cat${N}`, nm(k, 'catalyst and tailpipe'), 'exhaust', [-2.6, -0.8, s * 1.2], [0.06, 0.36], 'The headers merge here and run through the catalytic converter to the tailpipe.', temp(25, 640)), 2, k.b ? 0 : null), pc = curve([coll.toArray(), [cx - 0.6, cy - 0.02, cz], [cx - 1.5, cy, cz], [-L - 0.75, cy + 0.02, cz - s * 0.15], [-L - 1.6, flat ? -1.3 : 0.1, s * 1.55], [-L - 2.2, flat ? -1.2 : 0.35, s * 1.1]])
       add(ct, merge(tube(pc, (t) => 0.25 + 0.17 * Math.max(0, Math.min(1, (0.15 - Math.abs(t - 0.3)) / 0.04)), 90, 22), collar(pc, 0.02, 0.33, 0.1), collar(pc, 0.985, 0.31, 0.08)), 'tinted'); lane(pc, 52, 0.15, 'burnt')
       continue
     }
     // Twin turbos, low on each side.
-    const X = -0.35, Y = 0.1, Z = s * 2.95, w = [0.14, 0.5], word = k.label, m = tag(part(`exhaustmanifold${N}`, `${word} exhaust manifold`, 'exhaust', [0, 0.6, s * 1.9], [0.24, 0.56], `Gathers cylinders ${nums} and aims their pulses at one turbine.`, temp(30, 880)), 2, k.b ? null : 0), inlet = V(X - 0.42, Y + 0.62, Z - s * 0.62), g = []
+    const X = -0.35, Y = 0.1, Z = s * 2.95, w = [0.14, 0.5], word = k.label, m = tag(part(`exhaustmanifold${N}`, `${word} exhaust manifold`, 'exhaust', [0, 0.6, s * 1.9], [0.24, 0.56], `Gathers cylinders ${who} and aims their pulses at one turbine.`, temp(30, 880)), 2, k.b ? null : 0), inlet = V(X - 0.42, Y + 0.62, Z - s * 0.62), g = []
     k.list.forEach((q, i) => { const a = port(q.x), c = curve([a.toArray(), [q.x, out.y, out.z], [q.x * 0.7 + inlet.x * 0.3, out.y - 0.25, out.z + s * 0.12], [inlet.x + (q.x - inlet.x) * 0.22, inlet.y + 0.3, inlet.z + s * (0.08 + (i % 2) * 0.05)], inlet.toArray()]); g.push(tube(c, 0.15, 34, 16)); lane(c, 13, 0.08, 'burnt') })
     add(m, merge(g, turn([[0, 0], [0.28, 0], [0.28, 0.08], [0.2, 0.12], [0.2, 0.3], [0, 0.3]], 'y', inlet.x, inlet.y - 0.03, inlet.z)), 'manifold'); flange(m, inBank(m, k))
     const spinner = (p) => { const h = new THREE.Group(); h.position.set(X, Y, Z); p.g.add(h); shafts.push(h); return h }
@@ -306,8 +340,10 @@ export function buildVee(car) {
     if (!flat) { const hd = tag(part('hoses', 'Coolant hoses', 'block', [1.4, 1.2, 0], [0.08, 0.36], 'Carry coolant from both heads out to the radiators.', temp(24, 66)), 0); add(hd, merge([1, -1].map((s) => tube([[L - 0.1, 2.3, s * 1.15], [L + 0.45, 2.45, s * 0.95], [XA + 0.35, 2.2, s * 0.55], [XA + 0.3, 1.75, s * 0.28], [XA - 0.12, 1.5, s * 0.12]], 0.12, 44, 14))), 'rubber') } else { const hd = tag(part('hoses', 'Coolant pipes', 'block', [0.8, -0.8, 0], [0.08, 0.36], 'Carry coolant all the way from the engine to the radiators in the nose.', temp(24, 66)), 0); add(hd, merge([1, -1].map((s) => tube([[XA - 0.35, -0.75 - (s + 1) * 0.08, 1.05], [L + 0.2, -1.12, 1.45], [0, -1.2, 1.62 + s * 0.12], [-L * 0.8, -1.22, 1.6 + s * 0.12]], 0.11, 40, 14))), 'rubber') }
   }
 
+  }
+
   kit.settle()
-  const fix = { crank: [xAt(0, n - 1), 0.1, 0.3], block: flat ? [L * 0.2, 0.9, 0.8] : [0, 0.4, 1.05], cover1: W(car.banks[0], L * 0.55, Y0 + 1.45, car.banks[0] > 0 ? -0.5 : 0.5).toArray(), cover2: W(car.banks[1], -L * 0.3, Y0 + 1.45, 0).toArray(), pan: [L * 0.6, -1.1, 0.9], runners: itbMid(), timingcover: W(car.banks[0], XC + E * 0.24, CY * 0.7, 0).toArray() }
+  const fix = { crank: [xAt(0, n - 1), 0.1, 0.3], block: inline ? [0.2, 1.3, B + 0.2] : flat ? [L * 0.2, 0.9, 0.8] : [0, 0.4, 1.05], cover1: W(car.banks[0], L * 0.55, Y0 + 1.45, car.banks[0] > 0 ? -0.5 : 0.5).toArray(), ...(inline ? {} : { cover2: W(car.banks[1], -L * 0.3, Y0 + 1.45, 0).toArray() }), pan: [L * 0.6, -1.1, 0.9], runners: inline ? [L * 0.2, Y0 + 0.56, -(HW + 0.7)] : itbMid(), ...(inline ? { plenum: [0.4, Y0 + 1.1, -(HW + 1.5)] } : {}), timingcover: W(car.banks[0], XC + E * 0.24, CY * 0.7, 0).toArray() }
   function itbMid() { const r = parts.find((p) => p.id === 'runners').box; return [L * 0.3, (r.min.y + r.max.y) / 2, r.max.z * 0.62] }
   for (const [id, v] of Object.entries(fix)) parts.find((p) => p.id === id).anchor.set(...v)
   const all = new THREE.Box3(); for (const p of parts) all.union(p.box)

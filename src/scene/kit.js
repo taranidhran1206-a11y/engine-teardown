@@ -10,7 +10,7 @@ const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 export function makeKit() {
   const mat = makeMaterials(), root = new THREE.Group(), parts = [], tick = [], flags = { burn: true }, dummy = new THREE.Object3D()
   const spinX = [], camSpin = [], shafts = [] // [group, belt ratio]; half-speed groups; turbo shafts
-  let belt = 0, shaft = 0
+  let belt = 0, shaft = 0, shaft2 = 0
 
   /** move = full exploded offset; win = when in the 0..1 teardown it travels. */
   function part(id, name, group, move, win, info, live) {
@@ -50,10 +50,10 @@ export function makeKit() {
       pieces: parts.reduce((n, p) => n + p.pieces, 0),
       pose(dt, slow, paused) {
         const a = -sim.theta * DEG
-        if (!paused) { belt -= (sim.rpm * 6 * DEG * dt) / slow; shaft -= sim.turbo * dt * (60 / Math.max(1, slow / 6)) }
+        if (!paused) { belt -= (sim.rpm * 6 * DEG * dt) / slow; const k = dt * (60 / Math.max(1, slow / 6)); shaft -= sim.turbo * k; shaft2 -= sim.second * k }
         for (const [g, k] of spinX) g.rotation.x = k === 1 ? a : belt * k
         for (const g of camSpin) g.rotation.x = a / 2
-        for (const g of shafts) g.rotation.x = shaft
+        for (const g of shafts) g.rotation.x = g.userData.second ? shaft2 : shaft
         for (const f of tick) f()
         mat.turbine.emissiveIntensity = Math.pow(sim.heat, 2.4) * 0.62; mat.manifold.emissiveIntensity = Math.pow(sim.heat, 2.8) * 0.4
       },

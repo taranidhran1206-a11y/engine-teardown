@@ -6,6 +6,7 @@ export const useStore = create((set) => ({
   car: 'm4',
   map: 0, // which of the car's ECU maps is loaded
   swapping: false,
+  garage: false,
   paint: 'saopaulo',
   selected: null,
   isolated: null,
@@ -22,7 +23,7 @@ export const useStore = create((set) => ({
   panel: false, // parts drawer on small screens
   dark: false,
   burn: true, // combustion glow
-  voice: 'street', // exhaust flaps: street | track
+  voice: 'real', // real recording, or synthesised: street | track
   peek: null, // assembly under the pointer
   data: false, // gauge drawer on small screens
   set,

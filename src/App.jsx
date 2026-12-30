@@ -5,6 +5,7 @@ import { useStore, setState, get } from './store.js'
 import { PAINTS, paintOf } from './paints.js'
 import Dock from './ui/Dock.jsx'
 import Car from './ui/Car.jsx'
+import { recordingOf } from './recorded.js'
 import { PartsPanel, Card } from './ui/Parts.jsx'
 
 function Explode() {
@@ -35,6 +36,7 @@ function Top() {
   )
 }
 
+const clip = recordingOf('m4')?.credits[0]
 export default function App() {
   const canvas = useRef(), tags = useRef(), lines = useRef(), [stage, setStage] = useState(null), [error, setError] = useState(null)
   const paint = useStore((s) => s.paint), isolated = useStore((s) => s.isolated), selected = useStore((s) => s.selected)
@@ -66,7 +68,7 @@ export default function App() {
         <canvas ref={canvas} aria-label="3D model of the engine. Drag to turn it, scroll to zoom, click a part for details." />
         <svg className="lines" ref={lines} aria-hidden="true" /><div className="tags" ref={tags} />
         {error && <p className="error">{error}</p>}
-        <div className="side">{stage && <Card parts={stage.parts} />}{!selected && <div className="where"><Car /><p>{paintOf(paint).name}</p></div>}</div>
+        <div className="side">{stage && <Card parts={stage.parts} />}{!selected && <div className="where"><Car /><p>{paintOf(paint).name}</p>{clip && <p className="credit">Real engine sound: <a href={clip.page} target="_blank" rel="noreferrer">{clip.title}</a> by {clip.by}, <a href={clip.licenseUrl} target="_blank" rel="noreferrer">{clip.license}</a>, trimmed.</p>}</div>}</div>
         {isolated && <button className="back" onClick={() => setState({ isolated: null })}>Show the whole engine</button>}
         <Explode />
       </main>
