@@ -68,7 +68,7 @@ export default function App() {
         <canvas ref={canvas} aria-label="3D model of the engine. Drag to turn it, scroll to zoom, click a part for details." />
         <svg className="lines" ref={lines} aria-hidden="true" /><div className="tags" ref={tags} />
         {error && <p className="error">{error}</p>}
-        <div className="side">{stage && <Card parts={stage.parts} />}{!selected && <div className="where"><Car /><p>{paintOf(paint).name}</p>{clip && <p className="credit">Real engine sound: <a href={clip.page} target="_blank" rel="noreferrer">{clip.title}</a> by {clip.by}, <a href={clip.licenseUrl} target="_blank" rel="noreferrer">{clip.license}</a>, trimmed.</p>}</div>}</div>
+        <div className="side">{stage && <Card parts={stage.parts} />}{!selected && <div className="where"><Car /><p>{paintOf(paint).name}</p>{clip && <p className="credit">Engine sound measured from: <a href={clip.page} target="_blank" rel="noreferrer">{clip.title}</a> by {clip.by}, <a href={clip.licenseUrl} target="_blank" rel="noreferrer">{clip.license}</a>.</p>}</div>}</div>
         {isolated && <button className="back" onClick={() => setState({ isolated: null })}>Show the whole engine</button>}
         <Explode />
       </main>

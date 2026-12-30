@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { onFrame } from '../scene/stage.js'
 import { sim, car, map, SHOT, SHOT_FROM, FIRE, IDLE, REDLINE, cycle, flame, toggleEngine, throttleFor, loadCar } from '../sim.js'
 import { useStore, setState, get } from '../store.js'
-import { wake, sound, startClip, startUp, stopClip } from '../audio.js'
+import { wake, sound, startClip, stopClip } from '../audio.js'
 import { recordingOf } from '../recorded.js'
 
 const every = (ms, f) => { let t = 1e9; return onFrame((dt) => { if ((t += dt * 1000) >= ms) { t = 0; f() } }) }
@@ -55,7 +55,7 @@ function Firing() {
 
 /** [name, rpm, throttle, dyno brake]: the torque preset is held at full throttle against a brake. */
 const presets = () => car.presets.map(([n, r], i) => { const rpm = i === 0 ? IDLE : Math.min(r, REDLINE); return [n, rpm, i === 0 ? 0 : i === 1 ? throttleFor(rpm) : 1, i === 2 && r < REDLINE ? r : 0] })
-const spark = () => { wake(); if (sim.phase === 'off') { toggleEngine(); startUp(get().voice) } }
+const spark = () => { wake(); if (sim.phase === 'off') { toggleEngine() } }
 function Hold() {
   const s = useRef(), o = useRef(), seg = useRef(), PRESETS = presets()
   useStore((q) => q.map)
@@ -89,14 +89,14 @@ export function Nitrous() {
 
 /** Start, nitrous and accelerator on the main view, for screens where the side panel is tucked away. */
 export function Controls() {
-  const phase = useStore((s) => s.phase), voice = useStore((s) => s.voice)
-  return <div className="controls" role="group" aria-label="Drive">{phase !== 'running' && <Starter phase={phase} voice={voice} />}<Nitrous /><div><Pedal /><span>Gas</span></div></div>
+  const phase = useStore((s) => s.phase)
+  return <div className="controls" role="group" aria-label="Drive">{phase !== 'running' && <Starter phase={phase} />}<Nitrous /><div><Pedal /><span>Gas</span></div></div>
 }
 
-function Starter({ phase, voice }) {
+function Starter({ phase }) {
   const held = useRef(false)
-  const down = () => { wake(); if (sim.phase === 'off') { held.current = true; toggleEngine(); startUp(voice) } else if (sim.phase === 'running') { toggleEngine(); sim.hold = 0; sim.brake = 0 } }
-  const up = () => { if (held.current && sim.phase === 'cranking') { sim.script?.stop(); toggleEngine() } held.current = false } // let go too early and it never catches
+  const down = () => { wake(); if (sim.phase === 'off') { held.current = true; toggleEngine() } else if (sim.phase === 'running') { toggleEngine(); sim.hold = 0; sim.brake = 0 } }
+  const up = () => { if (held.current && sim.phase === 'cranking') { toggleEngine() } held.current = false } // let go too early and it never catches
   return <button className={`start ${phase}`} onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); if (sound.clip) stopClip(); down() }} onPointerUp={up} onPointerCancel={up} onKeyDown={keyed(down)} onKeyUp={up} onContextMenu={still}><i />{phase === 'running' ? 'Stop engine' : phase === 'cranking' ? 'Cranking…' : 'Start engine'}</button>
 }
 
@@ -108,12 +108,12 @@ function Accelerator() {
       <div className="gas">
         <Pedal />
         <div>
-          <Starter phase={phase} voice={voice} />
+          <Starter phase={phase} />
           <small>{phase === 'running' ? 'Press to switch off' : 'Press and hold to crank'}</small>
           <p><b className="big" ref={pct}>0 %</b> throttle</p><div className="lvl"><i ref={lvl} /></div>
         </div>
       </div>
-      <div className="seg half">{[...(recordingOf(car.id) ? [['real', 'Real', 'Recorded']] : []), ['street', 'Street', 'Synth'], ['track', 'Track', 'Synth']].map(([k, n, d]) => <button key={k} className={voice === k || (k === 'street' && voice === 'real' && !recordingOf(car.id)) ? 'on' : ''} aria-pressed={voice === k} onClick={() => { wake(); setState({ voice: k, sound: true }) }}><span>{d}</span><b>{n}</b></button>)}</div>
+      <div className="seg half quad">{[['real', 'Realistic', 'New'], ['loud', 'Loud exhaust', 'New'], ['street', 'Street', 'Old sound'], ['track', 'Track', 'Old sound']].map(([k, n, d]) => <button key={k} className={voice === k ? 'on' : ''} aria-pressed={voice === k} onClick={() => { wake(); setState({ voice: k, sound: true }) }}><span>{d}</span><b>{n}</b></button>)}</div>
     </Sec>
   )
 }
@@ -129,7 +129,7 @@ function Recording() {
   return (
     <section className="sec real"><header><h2>08 / Real recording</h2><span ref={state}>Real audio</span></header>
       <button className={`start ${playing ? 'running' : ''}`} onClick={go}><i />{playing ? 'Stop the clip' : 'Play original clip'}</button><div className="lvl"><i ref={bar} /></div>
-      <p>The untouched recording. The engine follows the revs measured from it.{rec.note && ` ${rec.note}`}</p>
+      <p>The untouched clip, as filmed. The engine sound above is not cut from it: it is generated from the tone measured in it.{rec.note && ` ${rec.note}`}</p>
       {rec.credits.map((c) => <p key={c.page} className="credit"><a href={c.page} target="_blank" rel="noreferrer">{c.title}</a> by {c.by}, <a href={c.licenseUrl} target="_blank" rel="noreferrer">{c.license}</a>. {c.changed || 'Trimmed and converted'}.</p>)}
       <p>Nitrous hiss: <a href="https://freesound.org/people/brunoboselli/sounds/457294/" target="_blank" rel="noreferrer">Air pressure release</a> by brunoboselli, CC0.</p>
     </section>

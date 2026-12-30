@@ -33,16 +33,21 @@ Two pages share the same engines, simulation and sound:
 - `classic.html`: all ten cars, in a drawing-board layout after the RB-26 simulator, with dial gauges, numbered parts,
   hold-to-crank start, layer-by-layer strip-down, dark mode and factory paint colours.
 
-## Real sound
+## Sound
 
-All ten cars play real recordings, under CC BY 3.0 or CC0. Every author is credited on the page and in `src/sounds/`.
-They come from Wikimedia Commons, the [Open Car Sound Library](https://opencarsounds.com/), and the clips curated by
-[350Chev](https://github.com/Jxstrr0/350Chev) and [Redline](https://github.com/fggngnd-dot/Redline). `tools/sound/` holds the scripts that
-measured the engine speed in each one. Known limits, also shown on the page:
+The engine note is generated, not played back. `tools/sound/voice.py` measured each car's tone from recordings of the real thing: how strong every
+half-order of crank speed is on and off the throttle, how the exhaust colours it by frequency, and how rough it is. `src/voice.js` turns those
+numbers (`src/voices.json`, about 11 KB for ten cars) into seamless loops at a ladder of engine speeds, all locked to the same crank angle.
+An earlier version cut the recordings into short slices to follow the revs. It sounded choppy, so it was dropped.
 
-- RS 3 and S2000: no idle recording was found, so the synthesiser plays below about 1,300 to 1,500 rpm.
-- RS 3: most of the revs come from an Audi TT RS, which has the same five-cylinder engine.
-- Supra: recorded up to about 3,500 rpm; higher revs are the same recording sped up.
+The untouched recordings can still be played, under CC BY 3.0 or CC0, with every author credited on the page and in `src/sounds/`. They come from
+Wikimedia Commons, the [Open Car Sound Library](https://opencarsounds.com/), and the clips curated by
+[350Chev](https://github.com/Jxstrr0/350Chev) and [Redline](https://github.com/fggngnd-dot/Redline). Known limits:
+
+- RS 3: the tone at higher revs comes from an Audi TT RS, which has the same five-cylinder engine.
+- S2000: no idle recording was found, so its idle is worked out from the higher revs.
+- Supra: recorded up to about 3,500 rpm; the tone above that is worked out from below it.
+- The starter, turbo and exhaust pops are made up, not measured.
 
 ## Pedal and nitrous
 
@@ -54,9 +59,11 @@ came with it. The hiss is a real recording of compressed gas by [brunoboselli](h
 | --- | --- |
 | `src/cars.js` | Every car's figures, ECU maps, firing order and sources |
 | `src/sim.js` | Engine and ECU model: revs, turbo spool, torque curve, valve lift, cylinder pressure |
-| `src/recorded.js` | Plays the real recordings: follows the throttle, or replays the clip untouched |
+| `src/voice.js`, `src/voices.json` | Builds each car's engine note from the measurements |
+| `src/engine-sound.js` | Plays it: throttle, starter, turbo, pops, limiter, open air |
+| `src/recorded.js` | Plays the real clips untouched |
 | `src/sounds/`, `public/audio/` | Each recording and the engine-speed map measured from it |
-| `src/audio.js` | Synthesised engine, turbo, blow-off and starter sound, for when there is no recording |
+| `src/audio.js` | The sound desk, and the first, plainer engine sound (Street and Track) |
 | `src/scene/engine.js` | The straight-six, part by part |
 | `src/scene/vee.js` | Flat and V engines, laid out from a car's own numbers |
 | `src/ui/carArt.jsx` | Side views of the cars |

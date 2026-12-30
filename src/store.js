@@ -23,7 +23,7 @@ export const useStore = create((set) => ({
   panel: false, // parts drawer on small screens
   dark: false,
   burn: true, // combustion glow
-  voice: 'real', // real recording, or synthesised: street | track
+  voice: 'real', // real | loud: built from measurements of the real car. street | track: the first, plainer sound
   peek: null, // assembly under the pointer
   data: false, // gauge drawer on small screens
   set,

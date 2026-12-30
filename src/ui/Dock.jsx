@@ -2,10 +2,10 @@ import { useEffect, useRef } from 'react'
 import { onFrame } from '../scene/stage.js'
 import { sim, toggleEngine, throttleFor, cycle, pinY, flame, pressure, strokeOf, FIRE, REDLINE, MAX_BOOST } from '../sim.js'
 import { useStore } from '../store.js'
-import { wake, startUp } from '../audio.js'
+import { wake } from '../audio.js'
 
 const BARS = 80, SCALE = 8000
-export const start = () => { wake(); toggleEngine(); startUp('real') }
+export const start = () => { wake(); toggleEngine() }
 
 function RevStrip() {
   const root = useRef()

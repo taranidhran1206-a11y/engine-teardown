@@ -1,7 +1,9 @@
-import { sim, car, REDLINE, setIdle } from './sim.js'
-import { loadRecording, loadSample, makePlayer, playOriginal, playStart } from './recorded.js'
+import { sim, car, REDLINE } from './sim.js'
+import { loadRecording, loadSample, playOriginal } from './recorded.js'
+import { makeEngine, prepareVoice } from './engine-sound.js'
 
-// The engine note is synthesised: layers of one repeated 720-degree cycle, crossfaded by speed.
+// The page's sound desk. The engine itself is engine-sound.js. Below is also the first version of the sound, kept for anyone
+// who prefers it ('street' and 'track'): layers of one repeated 720-degree cycle, crossfaded by speed.
 let ctx, master, layers = [], hiss, hissGain, whistle, whistleGain, starter, starterGain, body
 let REF = [], drive, tuned = null
 
@@ -41,35 +43,33 @@ function tune() {
   layers = REF.map((rpm) => { const g = gain(0, drive); return { rpm, g, src: loop(cycleBuffer(rpm), g) } })
 }
 
-let player, clip, wanted, synthBus, gasBuffer, gas = null
+let engine, extra, clip, wanted, recording = null, synthBus, gasBuffer, gas = null
 /** The nitrous hiss: a real release of pressurised gas, looped for as long as it sprays. */
 function hissing(on) {
   if (on && !gas) {
-    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = gasBuffer; src.loop = true; src.loopStart = 0.2; src.loopEnd = Math.min(0.64, gasBuffer.duration); g.gain.value = 0; g.gain.setTargetAtTime(0.34, ctx.currentTime, 0.02); src.connect(g); g.connect(master); src.start(); gas = { src, g }
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = gasBuffer; src.loop = true; src.loopStart = 0.2; src.loopEnd = Math.min(0.64, gasBuffer.duration); g.gain.value = 0; g.gain.setTargetAtTime(0.34, ctx.currentTime, 0.02); src.connect(g); g.connect(extra); src.start(); gas = { src, g }
   } else if (!on && gas) { const { src, g } = gas; gas = null; g.gain.setTargetAtTime(0, ctx.currentTime, 0.05); src.stop(ctx.currentTime + 0.4) }
 }
 /** 'real' once the recording is in, 'loading' while it is not, 'none' if this car or page has no recording. */
 export const sound = { state: 'none', clip: null }
 function fetchReal() {
   if (wanted === car.id) return
-  wanted = car.id; const id = car.id; stopClip(); player.hush(); player.set(null); player.rec = null; sound.state = 'loading'
-  loadRecording(ctx, id).then((r) => { if (wanted !== id) return; player.set(r); player.rec = r; sound.state = r ? 'real' : 'none' })
+  wanted = car.id; const id = car.id; stopClip(); recording = null; sound.state = 'loading'
+  loadRecording(ctx, id).then((r) => { if (wanted !== id) return; recording = r; sound.state = r ? 'real' : 'none' })
 }
 export function startClip(done) {
-  wake(); if (!player?.rec || clip || wanted !== car.id) return false
+  wake(); if (!recording || clip || wanted !== car.id) return false
   sim.hold = sim.brake = sim.pedal = 0; if (sim.phase !== 'running') { sim.phase = 'running'; sim.onPhase?.('running') }
-  player.hush(); clip = playOriginal(ctx, player.rec, master, () => { clip = null; sound.clip = null; sim.replay = null; done?.() }); sound.clip = clip; sim.replay = () => clip ? clip.rpm() : sim.rpm; return true
+  clip = playOriginal(ctx, recording, extra, () => { clip = null; sound.clip = null; sim.replay = null; done?.() }); sound.clip = clip; sim.replay = () => clip ? clip.rpm() : sim.rpm; return true
 }
-/** Called as the starter engages: use this car's real start-up when there is one. */
-export function startUp(voice) { if (ctx && voice === 'real' && player?.rec && wanted === car.id && sim.phase === 'cranking') sim.script = playStart(ctx, player.rec, master) }
 export function stopClip() { clip?.stop() }
 
 export function wake() { // call from a click
   try {
     if (!ctx) {
       ctx = new (window.AudioContext || window.webkitAudioContext)()
-      const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.connect(ctx.destination)
-      master = gain(0, comp); synthBus = gain(1, master); player = makePlayer(ctx, master)
+      const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; const desk = gain(1, ctx.destination); comp.connect(desk)
+      master = gain(0, comp); synthBus = gain(1, master); extra = gain(1, master); engine = makeEngine(ctx, desk)
       body = ctx.createBiquadFilter(); body.type = 'lowpass'; body.frequency.value = 900; body.Q.value = 0.5
       drive = ctx.createWaveShaper(); const c = new Float32Array(1024)
       for (let i = 0; i < 1024; i++) c[i] = Math.tanh((i / 512 - 1) * 2.4)
@@ -87,13 +87,13 @@ export function wake() { // call from a click
 }
 
 export function updateAudio(on, voice, dt = 0.016) {
-  const open = voice === 'track' ? 1.5 : 1
+  const open = voice === 'track' ? 1.5 : 1, fresh = voice === 'real' || voice === 'loud'
+  if (fresh) prepareVoice() // before the first click, so the first start is not kept waiting
   if (!ctx) return
   tune(); fetchReal()
-  const real = voice === 'real' && player.ready && !document.hidden
-  hissing(on && sim.spray > 0.15 && !clip && !document.hidden)
-  setIdle(real ? player.rec?.map.idle : 0)
-  player.run(dt, real && on && !clip); synthBus.gain.setTargetAtTime(clip || (real && player.covers && (sim.phase !== 'cranking' || (sim.script && sim.crankFor > sim.script.crank - 0.04))) ? 0 : 1, ctx.currentTime, 0.03)
+  const live = on && !document.hidden && !clip
+  engine.run(live && fresh, voice === 'loud', dt); hissing(on && sim.spray > 0.15 && !clip && !document.hidden)
+  synthBus.gain.setTargetAtTime(clip || (fresh && engine.ready) ? 0 : 1, ctx.currentTime, 0.03)
   const now = ctx.currentTime, to = (p, v, k = 0.03) => p.setTargetAtTime(v, now, k), { rpm, load, turbo, blowoff, phase, cut } = sim
   to(master.gain, on && !document.hidden ? 0.5 : 0, 0.05)
   const lvl = phase === 'running' ? 0.3 + 0.5 * load + 0.18 * (rpm / REDLINE) : phase === 'cranking' ? 0.16 : Math.min(0.25, rpm / 3000)
